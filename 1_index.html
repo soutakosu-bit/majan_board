@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>麻雀 卓置き点数ボード（4人同期）</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --felt-1: #0d3b2e;
+      --felt-2: #07221a;
+      --gold: #d4af37;
+      --gold-soft: rgba(212, 175, 55, 0.35);
+      --text: #f6f4eb;
+      --mint: #4ade80;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 50% 45%, var(--felt-1), var(--felt-2) 78%);
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 10px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button, input {
+      background: rgba(7, 34, 26, 0.85);
+      color: var(--text);
+      border: 1px solid var(--gold-soft);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    button { cursor: pointer; }
+    button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
+    button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
+
+    .room-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      color: #d1fae5;
+    }
+    .room-strip input { width: 108px; padding: 6px 10px; }
+    .status.ok { color: var(--mint); }
+    .status.err { color: var(--danger); }
+
+    .board-wrap {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1.25fr 1fr;
+      grid-template-rows: 1fr 1.25fr 1fr;
+      gap: 10px;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+      align-items: center;
+      justify-items: center;
+    }
+
+    .seat-card {
+      width: 100%;
+      height: 100%;
+      min-height: 126px;
+      border-radius: 22px;
+      border: 1.5px solid var(--gold-soft);
+      background: rgba(6, 28, 22, 0.72);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 10px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .seat-card:active { transform: scale(0.98); border-color: var(--gold); }
+    .seat-wind { font-size: 13px; color: #e5dec9; letter-spacing: 0.15em; }
+    .seat-score { font-size: clamp(24px, 5vw, 36px); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .seat-hint { font-size: 11px; color: rgba(246, 244, 235, 0.65); }
+
+    .tabletop .seat-top { transform: rotate(180deg); }
+    .tabletop .seat-left { transform: rotate(90deg); }
+    .tabletop .seat-right { transform: rotate(-90deg); }
+
+    .seat-top { grid-column: 2; grid-row: 1; }
+    .seat-left { grid-column: 1; grid-row: 2; }
+    .center-hub {
+      grid-column: 2;
+      grid-row: 2;
+      width: 100%;
+      height: 100%;
+      min-height: 126px;
+      border-radius: 999px;
+      border: 1.5px solid var(--gold-soft);
+      background: rgba(4, 20, 15, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .center-hub:active { transform: scale(0.97); border-color: var(--gold); }
+    .center-total { font-size: 22px; font-weight: 800; color: var(--mint); font-variant-numeric: tabular-nums; }
+    .center-sub { font-size: 12px; color: #e5dec9; }
+    .center-hint { font-size: 10px; color: rgba(246, 244, 235, 0.65); }
+    .seat-right { grid-column: 3; grid-row: 2; }
+    .seat-bottom { grid-column: 2; grid-row: 3; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 380px;
+      background: #09261e;
+      border: 1.5px solid var(--gold);
+      border-radius: 20px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .preset-grid button { border-radius: 12px; padding: 12px 6px; font-size: 15px; }
+    .custom-row { display: flex; gap: 8px; }
+    .custom-row input { flex: 1; border-radius: 12px; }
+  </style>
+</head>
+<body class="tabletop">
+  <div class="topbar">
+    <div class="btn-row">
+      <button id="tabletopBtn" class="active">卓置き：ON</button>
+      <button id="saveBtn">保存</button>
+    </div>
+    <div class="btn-row">
+      <button id="undoBtn">戻す</button>
+      <button id="resetBtn" class="danger">リセット</button>
+    </div>
+  </div>
+
+  <div class="room-strip">
+    <span>合言葉</span>
+    <input id="roomInput" type="text" placeholder="room01" />
+    <button id="joinBtn">入室</button>
+    <button id="copyBtn">LINE用URL</button>
+    <span id="statusText" class="status">未接続</span>
+  </div>
+
+  <div class="board-wrap">
+    <div class="seat-card seat-top" data-seat="top">
+      <div class="seat-wind">西</div>
+      <div class="seat-score" id="score-top">25,000</div>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+
+    <div class="seat-card seat-left" data-seat="left">
+      <div class="seat-wind">北</div>
+      <div class="seat-score" id="score-left">25,000</div>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+
+    <div class="center-hub" id="kyotakuHub" title="タップで本場 +1">
+      <div class="center-sub">合計点数</div>
+      <div class="center-total" id="totalScore">100,000</div>
+      <div class="center-sub" id="kyotakuText">0本場</div>
+      <div class="center-hint">タップで本場+1</div>
+    </div>
+
+    <div class="seat-card seat-right" data-seat="right">
+      <div class="seat-wind">南</div>
+      <div class="seat-score" id="score-right">25,000</div>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+
+    <div class="seat-card seat-bottom" data-seat="bottom">
+      <div class="seat-wind">東</div>
+      <div class="seat-score" id="score-bottom">25,000</div>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong id="modalTitle">加減算</strong>
+        <button id="closeModal">閉じる</button>
+      </div>
+      <div class="preset-grid">
+        <button data-delta="-300">-300</button>
+        <button data-delta="-1000">-1,000</button>
+        <button data-delta="-8000">-8,000</button>
+        <button data-delta="300">+300</button>
+        <button data-delta="1000">+1,000</button>
+        <button data-delta="8000">+8,000</button>
+      </div>
+      <div class="custom-row">
+        <input id="customDelta" type="number" step="100" placeholder="例: -2900" />
+        <button id="applyCustom">送信</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://gpitgefgskizldhzxzjr.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_nMUobLUL4cOyfsnA_TsinA_Th33U_Mx";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const SEATS = ["top", "right", "bottom", "left"];
+    const WIND_LABEL = { top: "西", right: "南", bottom: "東", left: "北" };
+    const BASE_SCORE = 25000;
+
+    let currentRoom = "";
+    let channel = null;
+    let events = [];
+    let activeSeat = null;
+    let tabletopOn = true;
+
+    function setStatus(msg, type = "") {
+      const el = document.getElementById("statusText");
+      el.textContent = msg;
+      el.className = "status " + type;
+    }
+
+    function computeScores() {
+      const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
+      let honba = 0;
+
+      let startIdx = 0;
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].kind === "reset") { startIdx = i + 1; break; }
+      }
+      for (let i = startIdx; i < events.length; i++) {
+        const ev = events[i];
+        if (ev.kind === "adjust" && SEATS.includes(ev.seat)) {
+          scores[ev.seat] += Number(ev.delta || 0);
+        } else if (ev.kind === "kyotaku") {
+          honba += Number(ev.delta || 0);
+        }
+      }
+
+      let total = 0;
+      for (const s of SEATS) {
+        document.getElementById("score-" + s).textContent = scores[s].toLocaleString("ja-JP");
+        total += scores[s];
+      }
+      document.getElementById("totalScore").textContent = total.toLocaleString("ja-JP");
+      document.getElementById("kyotakuText").textContent = `${Math.max(0, honba)}本場`;
+    }
+
+    async function loadEvents() {
+      const { data, error } = await sb
+        .from("score_events")
+        .select("*")
+        .eq("room_code", currentRoom)
+        .order("created_at", { ascending: true });
+      if (error) {
+        console.error(error);
+        setStatus("読込エラー", "err");
+        return;
+      }
+      events = data || [];
+      computeScores();
+    }
+
+    async function sendEvent(seat, delta, kind = "adjust") {
+      if (!currentRoom) return;
+      setStatus("送信中...");
+      const { error } = await sb.from("score_events").insert({
+        room_code: currentRoom,
+        seat,
+        delta,
+        kind
+      });
+      if (error) {
+        console.error("INSERT ERROR:", error);
+        setStatus(`未送信: ${error.message || "権限/キー確認"}`, "err");
+        return false;
+      }
+      setStatus("同期中", "ok");
+      return true;
+    }
+
+    async function joinRoom(room) {
+      currentRoom = (room || "room01").trim();
+      localStorage.setItem("mj_room", currentRoom);
+      document.getElementById("roomInput").value = currentRoom;
+
+      const url = new URL(location.href);
+      url.searchParams.set("room", currentRoom);
+      history.replaceState(null, "", url.toString());
+
+      if (channel) { await sb.removeChannel(channel); channel = null; }
+      setStatus("接続中...");
+      await loadEvents();
+
+      channel = sb.channel("room-" + currentRoom)
+        .on("postgres_changes", {
+          event: "INSERT",
+          schema: "public",
+          table: "score_events",
+          filter: `room_code=eq.${currentRoom}`
+        }, payload => {
+          events.push(payload.new);
+          computeScores();
+        })
+        .subscribe(status => {
+          if (status === "SUBSCRIBED") setStatus("同期中", "ok");
+          else if (status === "CHANNEL_ERROR") setStatus("再接続待ち", "err");
+        });
+    }
+
+    // 本場タップで +1
+    document.getElementById("kyotakuHub").addEventListener("click", async () => {
+      await sendEvent("top", 1, "kyotaku");
+    });
+
+    // 座席タップで加減算モーダル
+    const modal = document.getElementById("modal");
+    const customInput = document.getElementById("customDelta");
+    document.querySelectorAll(".seat-card").forEach(card => {
+      card.addEventListener("click", () => {
+        activeSeat = card.dataset.seat;
+        document.getElementById("modalTitle").textContent = `${WIND_LABEL[activeSeat]} の加減算`;
+        customInput.value = "";
+        modal.classList.add("open");
+      });
+    });
+    document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
+
+    // プリセットは入力欄へ累積加算（送信はしない）
+    modal.querySelectorAll(".preset-grid button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const add = Number(btn.dataset.delta);
+        const current = parseInt(customInput.value, 10) || 0;
+        const next = current + add;
+        customInput.value = next === 0 ? "" : String(next);
+      });
+    });
+
+    // 送信ボタンで反映（自由入力もそのまま送信）
+    document.getElementById("applyCustom").addEventListener("click", async () => {
+      const val = parseInt(customInput.value, 10);
+      if (!val) return;
+      modal.classList.remove("open");
+      await sendEvent(activeSeat, val, "adjust");
+    });
+
+    // 卓置きON/OFF
+    const tabletopBtn = document.getElementById("tabletopBtn");
+    tabletopBtn.addEventListener("click", () => {
+      tabletopOn = !tabletopOn;
+      document.body.classList.toggle("tabletop", tabletopOn);
+      tabletopBtn.textContent = tabletopOn ? "卓置き：ON" : "卓置き：OFF";
+      tabletopBtn.classList.toggle("active", tabletopOn);
+    });
+
+    // 戻す（直近のadjustまたは本場を逆算で打ち消し）
+    document.getElementById("undoBtn").addEventListener("click", async () => {
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].kind === "reset") break;
+        if (events[i].kind === "adjust") {
+          await sendEvent(events[i].seat, -Number(events[i].delta || 0), "adjust");
+          return;
+        }
+        if (events[i].kind === "kyotaku") {
+          await sendEvent("top", -Number(events[i].delta || 0), "kyotaku");
+          return;
+        }
+      }
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", async () => {
+      if (!confirm("この部屋の点数と本場をリセットしますか？")) return;
+      await sendEvent("top", 0, "reset");
+    });
+
+    document.getElementById("saveBtn").addEventListener("click", () => {
+      localStorage.setItem("mj_snapshot_" + currentRoom, JSON.stringify({ events, savedAt: new Date().toISOString() }));
+      setStatus("ローカル保存済み", "ok");
+    });
+
+    document.getElementById("joinBtn").addEventListener("click", () => joinRoom(document.getElementById("roomInput").value));
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(location.href); alert("コピーしました:\n" + location.href); }
+      catch { prompt("URLをコピーしてください", location.href); }
+    });
+
+    const params = new URLSearchParams(location.search);
+    joinRoom(params.get("room") || localStorage.getItem("mj_room") || "room01");
+  </script>
+</body>
+</html>
