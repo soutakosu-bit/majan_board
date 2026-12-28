@@ -39,7 +39,7 @@
       margin: 0 auto;
     }
     .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    button, input, select {
+    button, input {
       background: rgba(7, 34, 26, 0.85);
       color: var(--text);
       border: 1px solid var(--gold-soft);
@@ -120,13 +120,16 @@
       justify-content: center;
       gap: 4px;
       text-align: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
     }
+    .center-hub:active { transform: scale(0.97); border-color: var(--gold); }
     .center-total { font-size: 22px; font-weight: 800; color: var(--mint); font-variant-numeric: tabular-nums; }
     .center-sub { font-size: 12px; color: #e5dec9; }
+    .center-hint { font-size: 10px; color: rgba(246, 244, 235, 0.65); }
     .seat-right { grid-column: 3; grid-row: 2; }
     .seat-bottom { grid-column: 2; grid-row: 3; }
 
-    /* 加減算シート */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -188,10 +191,11 @@
       <div class="seat-hint">タップで加減算</div>
     </div>
 
-    <div class="center-hub">
+    <div class="center-hub" id="kyotakuHub" title="タップで供託 +1,000">
       <div class="center-sub">合計点数</div>
       <div class="center-total" id="totalScore">100,000</div>
       <div class="center-sub" id="kyotakuText">供託 0</div>
+      <div class="center-hint">タップで供託+1k</div>
     </div>
 
     <div class="seat-card seat-right" data-seat="right">
@@ -251,6 +255,8 @@
 
     function computeScores() {
       const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
+      let kyotaku = 0;
+
       let startIdx = 0;
       for (let i = events.length - 1; i >= 0; i--) {
         if (events[i].kind === "reset") { startIdx = i + 1; break; }
@@ -259,16 +265,18 @@
         const ev = events[i];
         if (ev.kind === "adjust" && SEATS.includes(ev.seat)) {
           scores[ev.seat] += Number(ev.delta || 0);
+        } else if (ev.kind === "kyotaku") {
+          kyotaku += Number(ev.delta || 0);
         }
       }
+
       let total = 0;
       for (const s of SEATS) {
         document.getElementById("score-" + s).textContent = scores[s].toLocaleString("ja-JP");
         total += scores[s];
       }
       document.getElementById("totalScore").textContent = total.toLocaleString("ja-JP");
-      const kyotaku = Math.max(0, 100000 - total);
-      document.getElementById("kyotakuText").textContent = `供託 ${kyotaku.toLocaleString("ja-JP")}`;
+      document.getElementById("kyotakuText").textContent = `供託 ${Math.max(0, kyotaku).toLocaleString("ja-JP")}`;
     }
 
     async function loadEvents() {
@@ -333,7 +341,12 @@
         });
     }
 
-    // モーダル操作
+    // 供託タップで +1,000
+    document.getElementById("kyotakuHub").addEventListener("click", async () => {
+      await sendEvent("top", 1000, "kyotaku");
+    });
+
+    // 座席タップで加減算モーダル
     const modal = document.getElementById("modal");
     document.querySelectorAll(".seat-card").forEach(card => {
       card.addEventListener("click", () => {
@@ -367,7 +380,7 @@
       tabletopBtn.classList.toggle("active", tabletopOn);
     });
 
-    // 戻す（直近のadjustを逆算で打ち消し）
+    // 戻す（直近のadjustまたはkyotakuを逆算で打ち消し）
     document.getElementById("undoBtn").addEventListener("click", async () => {
       for (let i = events.length - 1; i >= 0; i--) {
         if (events[i].kind === "reset") break;
@@ -375,11 +388,15 @@
           await sendEvent(events[i].seat, -Number(events[i].delta || 0), "adjust");
           return;
         }
+        if (events[i].kind === "kyotaku") {
+          await sendEvent("top", -Number(events[i].delta || 0), "kyotaku");
+          return;
+        }
       }
     });
 
     document.getElementById("resetBtn").addEventListener("click", async () => {
-      if (!confirm("この部屋の点数を25,000にリセットしますか？")) return;
+      if (!confirm("この部屋の点数と供託をリセットしますか？")) return;
       await sendEvent("top", 0, "reset");
     });
 
@@ -399,4 +416,3 @@
   </script>
 </body>
 </html>
-
