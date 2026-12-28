@@ -39,7 +39,7 @@
       margin: 0 auto;
     }
     .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    button, input {
+    button, input, select {
       background: rgba(7, 34, 26, 0.85);
       color: var(--text);
       border: 1px solid var(--gold-soft);
@@ -48,6 +48,7 @@
       font-size: 13px;
       font-weight: 600;
     }
+    select { padding: 8px 12px; cursor: pointer; }
     button { cursor: pointer; }
     button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
     button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
@@ -162,6 +163,12 @@
   <div class="topbar">
     <div class="btn-row">
       <button id="tabletopBtn" class="active">卓置き：ON</button>
+      <select id="viewSelect" aria-label="自分の視点">
+        <option value="east">視点：東</option>
+        <option value="south">視点：南</option>
+        <option value="west">視点：西</option>
+        <option value="north">視点：北</option>
+      </select>
       <button id="saveBtn">保存</button>
     </div>
     <div class="btn-row">
@@ -179,14 +186,14 @@
   </div>
 
   <div class="board-wrap">
-    <div class="seat-card seat-top" data-seat="top">
-      <div class="seat-wind">西</div>
+    <div class="seat-card seat-top" data-slot="top" data-seat="top">
+      <div class="seat-wind" id="wind-top">西</div>
       <div class="seat-score" id="score-top">25,000</div>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
-    <div class="seat-card seat-left" data-seat="left">
-      <div class="seat-wind">北</div>
+    <div class="seat-card seat-left" data-slot="left" data-seat="left">
+      <div class="seat-wind" id="wind-left">北</div>
       <div class="seat-score" id="score-left">25,000</div>
       <div class="seat-hint">タップで加減算</div>
     </div>
@@ -198,14 +205,14 @@
       <div class="center-hint">タップで本場+1</div>
     </div>
 
-    <div class="seat-card seat-right" data-seat="right">
-      <div class="seat-wind">南</div>
+    <div class="seat-card seat-right" data-slot="right" data-seat="right">
+      <div class="seat-wind" id="wind-right">南</div>
       <div class="seat-score" id="score-right">25,000</div>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
-    <div class="seat-card seat-bottom" data-seat="bottom">
-      <div class="seat-wind">東</div>
+    <div class="seat-card seat-bottom" data-slot="bottom" data-seat="bottom">
+      <div class="seat-wind" id="wind-bottom">東</div>
       <div class="seat-score" id="score-bottom">25,000</div>
       <div class="seat-hint">タップで加減算</div>
     </div>
@@ -239,6 +246,13 @@
 
     const SEATS = ["top", "right", "bottom", "left"];
     const WIND_LABEL = { top: "西", right: "南", bottom: "東", left: "北" };
+    // 各視点で「下・右・上・左」にどのDB座席(seat)を割り当てるか（時計回り）
+    const VIEW_MAP = {
+      east:  { bottom: "bottom", right: "right",  top: "top",    left: "left"   }, // 東・南・西・北
+      south: { bottom: "right",  right: "top",    top: "left",   left: "bottom" }, // 南・西・北・東
+      west:  { bottom: "top",    right: "left",   top: "bottom", left: "right"  }, // 西・北・東・南
+      north: { bottom: "left",   right: "bottom", top: "right",  left: "top"    }  // 北・東・南・西
+    };
     const BASE_SCORE = 25000;
 
     let currentRoom = "";
@@ -246,11 +260,24 @@
     let events = [];
     let activeSeat = null;
     let tabletopOn = true;
+    let currentView = localStorage.getItem("mj_view") || "east";
+    let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
 
     function setStatus(msg, type = "") {
       const el = document.getElementById("statusText");
       el.textContent = msg;
       el.className = "status " + type;
+    }
+
+    function applyViewLayout() {
+      const map = VIEW_MAP[currentView] || VIEW_MAP.east;
+      for (const slot of SEATS) {
+        const seat = map[slot];
+        const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        card.dataset.seat = seat;
+        document.getElementById("wind-" + slot).textContent = WIND_LABEL[seat];
+        document.getElementById("score-" + slot).textContent = latestScores[seat].toLocaleString("ja-JP");
+      }
     }
 
     function computeScores() {
@@ -270,11 +297,10 @@
         }
       }
 
-      let total = 0;
-      for (const s of SEATS) {
-        document.getElementById("score-" + s).textContent = scores[s].toLocaleString("ja-JP");
-        total += scores[s];
-      }
+      latestScores = scores;
+      applyViewLayout();
+
+      const total = SEATS.reduce((sum, s) => sum + scores[s], 0);
       document.getElementById("totalScore").textContent = total.toLocaleString("ja-JP");
       document.getElementById("kyotakuText").textContent = `${Math.max(0, honba)}本場`;
     }
@@ -386,6 +412,19 @@
       tabletopBtn.classList.toggle("active", tabletopOn);
     });
 
+    // 自分視点の切替（スマホ手持ちで見やすいよう自動で正対表示にする）
+    const viewSelect = document.getElementById("viewSelect");
+    viewSelect.value = currentView;
+    viewSelect.addEventListener("change", () => {
+      currentView = viewSelect.value;
+      localStorage.setItem("mj_view", currentView);
+      tabletopOn = false;
+      document.body.classList.remove("tabletop");
+      tabletopBtn.textContent = "卓置き：OFF";
+      tabletopBtn.classList.remove("active");
+      applyViewLayout();
+    });
+
     // 戻す（直近のadjustまたは本場を逆算で打ち消し）
     document.getElementById("undoBtn").addEventListener("click", async () => {
       for (let i = events.length - 1; i >= 0; i--) {
@@ -417,6 +456,7 @@
       catch { prompt("URLをコピーしてください", location.href); }
     });
 
+    applyViewLayout();
     const params = new URLSearchParams(location.search);
     joinRoom(params.get("room") || localStorage.getItem("mj_room") || "room01");
   </script>
