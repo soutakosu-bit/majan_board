@@ -71,7 +71,6 @@
       font-size: 12px;
       color: #d1fae5;
     }
-    .room-strip input { width: 108px; padding: 6px 10px; }
     .status.ok { color: var(--mint); }
     .status.err { color: var(--danger); }
 
@@ -247,7 +246,6 @@
       <button id="rouletteBtn">親抽選</button>
       <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
       <button id="historyBtn">履歴</button>
-      <button id="saveBtn">保存</button>
     </div>
     <div class="btn-row">
       <button id="undoBtn">戻す</button>
@@ -256,10 +254,6 @@
   </div>
 
   <div class="room-strip">
-    <span>合言葉</span>
-    <input id="roomInput" type="text" placeholder="room01" />
-    <button id="joinBtn">入室</button>
-    <button id="copyBtn">LINE用URL</button>
     <span id="statusText" class="status">未接続</span>
   </div>
 
@@ -366,13 +360,12 @@
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
 
-    // sounds/ のMP3を優先し、失敗時のみ合成音/読み上げへフォールバック
-    const audioBank = {
+    // リーチ音声のみMP3を使用（失敗時のみ読み上げへフォールバック）
+    const riichiAudioBank = {
       genki: new Audio("./sounds/riichi_genki.mp3"),
-      cute:  new Audio("./sounds/riichi_cute.mp3"),
-      bang:  new Audio("./sounds/roulette_bang.mp3")
+      cute:  new Audio("./sounds/riichi_cute.mp3")
     };
-    Object.values(audioBank).forEach(a => { a.preload = "auto"; });
+    Object.values(riichiAudioBank).forEach(a => { a.preload = "auto"; });
 
     let audioCtx = null;
     function getAudioCtx() {
@@ -420,26 +413,8 @@
       setTimeout(() => playTone(920, 0.025, "triangle", 0.06), 18);
     }
 
-    function playRouletteAudioOnStart() {
-      if (!soundOn) return;
-      const bangAudio = audioBank.bang;
-      try {
-        bangAudio.currentTime = 0;
-        const p = bangAudio.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {
-            playTone(130, 0.28, "sawtooth", 0.22);
-            setTimeout(() => playTone(523.3, 0.3, "triangle", 0.14), 40);
-          });
-        }
-      } catch {
-        playTone(130, 0.28, "sawtooth", 0.22);
-      }
-    }
-
     function pickNextRiichiVoice() {
       const voices = ["genki", "cute"];
-      // 2連続で同じ声になりにくくしつつランダムにする（75%で別、25%で同種）
       if (lastRiichiVoice && Math.random() < 0.75) {
         return lastRiichiVoice === "genki" ? "cute" : "genki";
       }
@@ -451,7 +426,7 @@
       const pick = pickNextRiichiVoice();
       lastRiichiVoice = pick;
 
-      playAudioSafe(audioBank[pick], () => {
+      playAudioSafe(riichiAudioBank[pick], () => {
         if (!("speechSynthesis" in window)) return;
         window.speechSynthesis.cancel();
         const text = pick === "cute" ? "りーちっ♡" : "りーちっ！！";
@@ -595,9 +570,6 @@
       btn.disabled = true;
       applyDealerHighlight();
 
-      // 抽選開始と同時にMP3のルーレット音を鳴らす（ピコピコ合成音は使わない）
-      playRouletteAudioOnStart();
-
       const cards = Array.from(document.querySelectorAll(".seat-card"));
       const order = ["bottom", "right", "top", "left"];
       const targetIndex = Math.max(0, order.findIndex(slot => {
@@ -605,49 +577,36 @@
         return c?.dataset.seat === targetSeat;
       }));
       const finalStep = totalSteps - (totalSteps % 4) + targetIndex;
+      let step = 0;
 
-      // 音源の長さが取れればそれに合わせて回転時間を調整（フォールバックは約2.6秒）
-      const bangAudio = audioBank.bang;
-      const hasDuration = Number.isFinite(bangAudio.duration) && bangAudio.duration > 0.4;
-      const totalDurationMs = hasDuration
-        ? Math.min(6000, Math.max(1200, bangAudio.duration * 1000))
-        : 2600;
-
-      // イージングで終盤に減速するステップ時刻表を作る
-      const times = [];
-      for (let i = 0; i <= finalStep; i++) {
-        const t = finalStep === 0 ? 1 : i / finalStep;
-        const eased = Math.pow(t, 1.75);
-        times.push(eased * totalDurationMs);
-      }
-
-      const timers = [];
-      for (let step = 0; step <= finalStep; step++) {
-        const id = setTimeout(() => {
-          cards.forEach(c => c.classList.remove("roulette-spin"));
-          const slot = order[step % order.length];
-          const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-          targetCard.classList.add("roulette-spin");
-        }, times[step]);
-        timers.push(id);
-      }
-
-      const endTimer = setTimeout(() => {
+      function tick() {
         cards.forEach(c => c.classList.remove("roulette-spin"));
-        dealerSeat = targetSeat;
-        localStorage.setItem("mj_dealer_seat", dealerSeat);
-        isSpinning = false;
-        btn.disabled = false;
-        applyDealerHighlight();
-        setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
-      }, totalDurationMs + 120);
-      timers.push(endTimer);
+        const slot = order[step % order.length];
+        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        targetCard.classList.add("roulette-spin");
+
+        step++;
+        if (step <= finalStep) {
+          const delay = 55 + Math.pow(step / Math.max(1, finalStep), 2.3) * 240;
+          setTimeout(tick, delay);
+        } else {
+          setTimeout(() => {
+            cards.forEach(c => c.classList.remove("roulette-spin"));
+            dealerSeat = targetSeat;
+            localStorage.setItem("mj_dealer_seat", dealerSeat);
+            isSpinning = false;
+            btn.disabled = false;
+            applyDealerHighlight();
+            setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
+          }, 180);
+        }
+      }
+      tick();
     }
 
     async function joinRoom(room) {
       currentRoom = (room || "room01").trim();
       localStorage.setItem("mj_room", currentRoom);
-      document.getElementById("roomInput").value = currentRoom;
 
       const url = new URL(location.href);
       url.searchParams.set("room", currentRoom);
@@ -711,7 +670,6 @@
 
     document.getElementById("rouletteBtn").addEventListener("click", async () => {
       if (isSpinning) return;
-      getAudioCtx();
       const targetSeat = SEATS[Math.floor(Math.random() * SEATS.length)];
       const steps = 16 + Math.floor(Math.random() * 4);
       const inserted = await sendEvent(targetSeat, steps, "dealer_spin");
@@ -816,17 +774,6 @@
     document.getElementById("resetBtn").addEventListener("click", async () => {
       if (!confirm("この部屋の点数と本場をリセットしますか？")) return;
       await sendEvent("top", 0, "reset");
-    });
-
-    document.getElementById("saveBtn").addEventListener("click", () => {
-      localStorage.setItem("mj_snapshot_" + currentRoom, JSON.stringify({ events, savedAt: new Date().toISOString() }));
-      setStatus("ローカル保存済み", "ok");
-    });
-
-    document.getElementById("joinBtn").addEventListener("click", () => joinRoom(document.getElementById("roomInput").value));
-    document.getElementById("copyBtn").addEventListener("click", async () => {
-      try { await navigator.clipboard.writeText(location.href); alert("コピーしました:\n" + location.href); }
-      catch { prompt("URLをコピーしてください", location.href); }
     });
 
     applyViewLayout();
