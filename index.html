@@ -81,6 +81,7 @@
     }
 
     .seat-card {
+      position: relative;
       width: 100%;
       height: 100%;
       min-height: 126px;
@@ -94,9 +95,30 @@
       gap: 4px;
       padding: 10px;
       cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.12s ease;
+      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
     }
     .seat-card:active { transform: scale(0.98); border-color: var(--gold); }
+    .seat-card.roulette-spin {
+      border-color: #fde68a;
+      background: rgba(212, 175, 55, 0.22);
+      box-shadow: 0 0 18px rgba(253, 230, 138, 0.45);
+      transform: scale(1.02);
+    }
+    .seat-card.dealer {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.45), 0 0 20px rgba(212, 175, 55, 0.25);
+    }
+    .dealer-badge {
+      display: none;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--gold);
+      color: #07221a;
+      letter-spacing: 0.08em;
+    }
+    .seat-card.dealer .dealer-badge { display: inline-block; }
     .seat-wind { font-size: 13px; color: #e5dec9; letter-spacing: 0.15em; }
     .seat-score { font-size: clamp(24px, 5vw, 36px); font-weight: 800; font-variant-numeric: tabular-nums; }
     .seat-hint { font-size: 11px; color: rgba(246, 244, 235, 0.65); }
@@ -104,6 +126,9 @@
     .tabletop .seat-top { transform: rotate(180deg); }
     .tabletop .seat-left { transform: rotate(90deg); }
     .tabletop .seat-right { transform: rotate(-90deg); }
+    .tabletop .seat-top.roulette-spin { transform: rotate(180deg) scale(1.02); }
+    .tabletop .seat-left.roulette-spin { transform: rotate(90deg) scale(1.02); }
+    .tabletop .seat-right.roulette-spin { transform: rotate(-90deg) scale(1.02); }
 
     .seat-top { grid-column: 2; grid-row: 1; }
     .seat-left { grid-column: 1; grid-row: 2; }
@@ -133,7 +158,6 @@
     .seat-right { grid-column: 3; grid-row: 2; }
     .seat-bottom { grid-column: 2; grid-row: 3; }
 
-    /* スマホ横向きで1画面に収める調整 */
     @media (orientation: landscape) and (max-height: 520px) {
       body { padding: 6px 10px; gap: 6px; }
       button, input, select { padding: 5px 10px; font-size: 12px; }
@@ -210,6 +234,8 @@
         <option value="west">視点：西</option>
         <option value="north">視点：北</option>
       </select>
+      <button id="rouletteBtn">親抽選</button>
+      <button id="refreshBtn" title="DB再取得 / 長押しや再読込でキャッシュ回避">更新</button>
       <button id="historyBtn">履歴</button>
       <button id="saveBtn">保存</button>
     </div>
@@ -229,12 +255,14 @@
 
   <div class="board-wrap">
     <div class="seat-card seat-top" data-slot="top" data-seat="top">
+      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-top">西</div>
       <div class="seat-score" id="score-top">25,000</div>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
     <div class="seat-card seat-left" data-slot="left" data-seat="left">
+      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-left">北</div>
       <div class="seat-score" id="score-left">25,000</div>
       <div class="seat-hint">タップで加減算</div>
@@ -249,12 +277,14 @@
     </div>
 
     <div class="seat-card seat-right" data-slot="right" data-seat="right">
+      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-right">南</div>
       <div class="seat-score" id="score-right">25,000</div>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
     <div class="seat-card seat-bottom" data-slot="bottom" data-seat="bottom">
+      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-bottom">東</div>
       <div class="seat-score" id="score-bottom">25,000</div>
       <div class="seat-hint">タップで加減算</div>
@@ -314,6 +344,8 @@
     let activeSeat = null;
     let tabletopOn = true;
     let currentView = localStorage.getItem("mj_view") || "east";
+    let dealerSeat = localStorage.getItem("mj_dealer_seat") || null;
+    let isSpinning = false;
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
 
@@ -321,6 +353,12 @@
       const el = document.getElementById("statusText");
       el.textContent = msg;
       el.className = "status " + type;
+    }
+
+    function applyDealerHighlight() {
+      document.querySelectorAll(".seat-card").forEach(card => {
+        card.classList.toggle("dealer", !isSpinning && dealerSeat && card.dataset.seat === dealerSeat);
+      });
     }
 
     function applyViewLayout() {
@@ -332,6 +370,7 @@
         document.getElementById("wind-" + slot).textContent = WIND_LABEL[seat];
         document.getElementById("score-" + slot).textContent = latestScores[seat].toLocaleString("ja-JP");
       }
+      applyDealerHighlight();
     }
 
     function formatDiff(diff) {
@@ -455,6 +494,51 @@
         });
     }
 
+    // 親番ルーレット（東西南北を順番に光らせて決定）
+    document.getElementById("rouletteBtn").addEventListener("click", () => {
+      if (isSpinning) return;
+      isSpinning = true;
+      const btn = document.getElementById("rouletteBtn");
+      btn.disabled = true;
+      applyDealerHighlight();
+
+      const cards = Array.from(document.querySelectorAll(".seat-card"));
+      const order = ["bottom", "right", "top", "left"]; // 東→南→西→北（時計回り）
+      const totalSteps = 16 + Math.floor(Math.random() * 4);
+      let step = 0;
+
+      function tick() {
+        cards.forEach(c => c.classList.remove("roulette-spin"));
+        const slot = order[step % order.length];
+        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        targetCard.classList.add("roulette-spin");
+
+        step++;
+        if (step <= totalSteps) {
+          const delay = 65 + Math.pow(step / totalSteps, 2.2) * 260;
+          setTimeout(tick, delay);
+        } else {
+          setTimeout(() => {
+            cards.forEach(c => c.classList.remove("roulette-spin"));
+            dealerSeat = targetCard.dataset.seat;
+            localStorage.setItem("mj_dealer_seat", dealerSeat);
+            isSpinning = false;
+            btn.disabled = false;
+            applyDealerHighlight();
+            setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
+          }, 220);
+        }
+      }
+      tick();
+    });
+
+    // 更新ボタン（DB再取得＋Realtime再接続）
+    document.getElementById("refreshBtn").addEventListener("click", async () => {
+      if (!currentRoom) return;
+      await joinRoom(currentRoom);
+      setStatus("最新データに更新", "ok");
+    });
+
     document.getElementById("kyotakuHub").addEventListener("click", async () => {
       await sendEvent("top", 1, "kyotaku");
     });
@@ -472,6 +556,7 @@
     const customInput = document.getElementById("customDelta");
     document.querySelectorAll(".seat-card").forEach(card => {
       card.addEventListener("click", () => {
+        if (isSpinning) return;
         activeSeat = card.dataset.seat;
         document.getElementById("modalTitle").textContent = `${WIND_LABEL[activeSeat]} の加減算`;
         customInput.value = "";
