@@ -170,17 +170,34 @@
       button, input, select { padding: 5px 10px; font-size: 12px; }
       button.riichi-btn { padding: 2px 8px; font-size: 10px; }
       .board-wrap {
-        max-width: 920px;
-        grid-template-columns: 0.9fr 1.55fr 0.9fr;
-        grid-template-rows: 1.25fr 0.65fr 1.25fr;
-        gap: 6px;
+        max-width: 960px;
+        grid-template-columns: 1.15fr 1.1fr 1.15fr;
+        grid-template-rows: 1fr 0.72fr 1fr;
+        gap: 8px;
       }
-      .seat-card, .center-hub { min-height: 0; border-radius: 16px; padding: 6px 10px; gap: 2px; }
-      .center-hub { border-radius: 22px; }
+      .seat-card {
+        min-height: 0;
+        border-radius: 18px;
+        padding: 6px 8px;
+        gap: 2px;
+      }
+      /* 回転している左右カードが縦長に潰れないよう見た目の幅・高さを確保 */
+      .tabletop .seat-left,
+      .tabletop .seat-right {
+        width: 170%;
+        max-width: 240px;
+        height: 100%;
+      }
+      .center-hub {
+        min-height: 0;
+        border-radius: 26px;
+        padding: 4px 8px;
+        gap: 1px;
+      }
       .seat-wind { font-size: 12px; letter-spacing: 0.08em; }
-      .seat-score { font-size: clamp(22px, 4.2vw, 30px); }
+      .seat-score { font-size: clamp(20px, 3.8vw, 28px); }
       .seat-hint, .center-hint { display: none; }
-      .center-total { font-size: 18px; }
+      .center-total { font-size: 17px; }
       .center-sub { font-size: 11px; }
     }
 
