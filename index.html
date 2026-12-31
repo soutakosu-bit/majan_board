@@ -359,6 +359,7 @@
     let currentView = localStorage.getItem("mj_view") || "east";
     let dealerSeat = localStorage.getItem("mj_dealer_seat") || null;
     let isSpinning = false;
+    let seenSpinIds = new Set();
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
 
@@ -394,6 +395,7 @@
     function computeScores() {
       const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
       let honba = 0;
+      let latestDealer = null;
 
       let startIdx = 0;
       for (let i = events.length - 1; i >= 0; i--) {
@@ -407,7 +409,14 @@
           honba = Math.max(0, honba + Number(ev.delta || 0));
         } else if (ev.kind === "honba_reset") {
           honba = 0;
+        } else if (ev.kind === "dealer_spin" && SEATS.includes(ev.seat)) {
+          latestDealer = ev.seat;
         }
+      }
+
+      if (latestDealer) {
+        dealerSeat = latestDealer;
+        localStorage.setItem("mj_dealer_seat", dealerSeat);
       }
 
       latestScores = scores;
@@ -436,6 +445,7 @@
         if (ev.kind === "reset") label = "リセット";
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
+        else if (ev.kind === "dealer_spin") label = `親抽選 → ${WIND_LABEL[ev.seat] || ev.seat}`;
         else label = `${WIND_LABEL[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
@@ -454,25 +464,28 @@
         return;
       }
       events = data || [];
+      for (const ev of events) {
+        if (ev.kind === "dealer_spin" && ev.id != null) seenSpinIds.add(ev.id);
+      }
       computeScores();
     }
 
     async function sendEvent(seat, delta, kind = "adjust") {
       if (!currentRoom) return;
       setStatus("送信中...");
-      const { error } = await sb.from("score_events").insert({
+      const { data, error } = await sb.from("score_events").insert({
         room_code: currentRoom,
         seat,
         delta,
         kind
-      });
+      }).select().single();
       if (error) {
         console.error("INSERT ERROR:", error);
         setStatus(`未送信: ${error.message || "権限/キー確認"}`, "err");
-        return false;
+        return null;
       }
       setStatus("同期中", "ok");
-      return true;
+      return data;
     }
 
     function runRoulette(targetSeat, totalSteps = 18) {
@@ -536,15 +549,18 @@
           table: "score_events",
           filter: `room_code=eq.${currentRoom}`
         }, payload => {
-          events.push(payload.new);
+          const row = payload.new;
+          events.push(row);
           computeScores();
+          if (row.kind === "dealer_spin" && SEATS.includes(row.seat)) {
+            if (row.id == null || !seenSpinIds.has(row.id)) {
+              if (row.id != null) seenSpinIds.add(row.id);
+              runRoulette(row.seat, Number(row.delta) || 18);
+            }
+          }
           if (document.getElementById("historyModal").classList.contains("open")) {
             renderHistory();
           }
-        })
-        .on("broadcast", { event: "roulette" }, ({ payload }) => {
-          if (!payload?.targetSeat) return;
-          runRoulette(payload.targetSeat, payload.steps || 18);
         })
         .subscribe(status => {
           if (status === "SUBSCRIBED") setStatus("同期中", "ok");
@@ -568,14 +584,11 @@
       if (isSpinning) return;
       const targetSeat = SEATS[Math.floor(Math.random() * SEATS.length)];
       const steps = 16 + Math.floor(Math.random() * 4);
-      if (channel && currentRoom) {
-        await channel.send({
-          type: "broadcast",
-          event: "roulette",
-          payload: { targetSeat, steps }
-        });
+      const inserted = await sendEvent(targetSeat, steps, "dealer_spin");
+      if (inserted) {
+        if (inserted.id != null) seenSpinIds.add(inserted.id);
+        runRoulette(targetSeat, steps);
       }
-      runRoulette(targetSeat, steps);
     });
 
     document.getElementById("refreshBtn").addEventListener("click", async () => {
