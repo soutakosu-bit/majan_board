@@ -244,11 +244,6 @@
         <option value="north">視点：北</option>
       </select>
       <button id="soundBtn" class="active">音：ON</button>
-      <select id="voiceSelect" aria-label="リーチ音声">
-        <option value="random">声：ランダム</option>
-        <option value="genki">声：元気</option>
-        <option value="cute">声：❤️</option>
-      </select>
       <button id="rouletteBtn">親抽選</button>
       <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
       <button id="historyBtn">履歴</button>
@@ -363,7 +358,7 @@
     let activeSeat = null;
     let tabletopOn = true;
     let soundOn = localStorage.getItem("mj_sound") !== "off";
-    let voiceMode = localStorage.getItem("mj_riichi_voice_mode") || "random";
+    let lastRiichiVoice = null;
     let currentView = localStorage.getItem("mj_view") || "east";
     let dealerSeat = localStorage.getItem("mj_dealer_seat") || null;
     let isSpinning = false;
@@ -425,47 +420,36 @@
       setTimeout(() => playTone(920, 0.025, "triangle", 0.06), 18);
     }
 
-    function playDrumRollTick(step, totalSteps) {
+    function playRouletteAudioOnStart() {
       if (!soundOn) return;
-      const ctx = getAudioCtx();
-      if (!ctx) return;
-      const bufferSize = Math.floor(ctx.sampleRate * 0.035);
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      const bangAudio = audioBank.bang;
+      try {
+        bangAudio.currentTime = 0;
+        const p = bangAudio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            playTone(130, 0.28, "sawtooth", 0.22);
+            setTimeout(() => playTone(523.3, 0.3, "triangle", 0.14), 40);
+          });
+        }
+      } catch {
+        playTone(130, 0.28, "sawtooth", 0.22);
       }
-      const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.value = 320 + (step / Math.max(1, totalSteps)) * 450;
-      filter.Q.value = 1.4;
-
-      const gain = ctx.createGain();
-      gain.gain.value = 0.22;
-
-      noise.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      noise.start();
     }
 
-    function playRouletteBang() {
-      playAudioSafe(audioBank.bang, () => {
-        playTone(130, 0.28, "sawtooth", 0.22);
-        playDrumRollTick(10, 10);
-        setTimeout(() => playTone(523.3, 0.3, "triangle", 0.14), 40);
-      });
+    function pickNextRiichiVoice() {
+      const voices = ["genki", "cute"];
+      // 2連続で同じ声になりにくくしつつランダムにする（75%で別、25%で同種）
+      if (lastRiichiVoice && Math.random() < 0.75) {
+        return lastRiichiVoice === "genki" ? "cute" : "genki";
+      }
+      return voices[Math.floor(Math.random() * voices.length)];
     }
 
     function playRiichiVoice() {
       if (!soundOn) return;
-      const pick =
-        voiceMode === "random"
-          ? (Math.random() < 0.5 ? "genki" : "cute")
-          : voiceMode;
+      const pick = pickNextRiichiVoice();
+      lastRiichiVoice = pick;
 
       playAudioSafe(audioBank[pick], () => {
         if (!("speechSynthesis" in window)) return;
@@ -611,6 +595,9 @@
       btn.disabled = true;
       applyDealerHighlight();
 
+      // 抽選開始と同時にMP3のルーレット音を鳴らす（ピコピコ合成音は使わない）
+      playRouletteAudioOnStart();
+
       const cards = Array.from(document.querySelectorAll(".seat-card"));
       const order = ["bottom", "right", "top", "left"];
       const targetIndex = Math.max(0, order.findIndex(slot => {
@@ -618,33 +605,43 @@
         return c?.dataset.seat === targetSeat;
       }));
       const finalStep = totalSteps - (totalSteps % 4) + targetIndex;
-      let step = 0;
 
-      function tick() {
-        cards.forEach(c => c.classList.remove("roulette-spin"));
-        const slot = order[step % order.length];
-        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-        targetCard.classList.add("roulette-spin");
-        playDrumRollTick(step, finalStep);
+      // 音源の長さが取れればそれに合わせて回転時間を調整（フォールバックは約2.6秒）
+      const bangAudio = audioBank.bang;
+      const hasDuration = Number.isFinite(bangAudio.duration) && bangAudio.duration > 0.4;
+      const totalDurationMs = hasDuration
+        ? Math.min(6000, Math.max(1200, bangAudio.duration * 1000))
+        : 2600;
 
-        step++;
-        if (step <= finalStep) {
-          const delay = 55 + Math.pow(step / Math.max(1, finalStep), 2.3) * 240;
-          setTimeout(tick, delay);
-        } else {
-          setTimeout(() => {
-            cards.forEach(c => c.classList.remove("roulette-spin"));
-            dealerSeat = targetSeat;
-            localStorage.setItem("mj_dealer_seat", dealerSeat);
-            isSpinning = false;
-            btn.disabled = false;
-            applyDealerHighlight();
-            playRouletteBang();
-            setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
-          }, 180);
-        }
+      // イージングで終盤に減速するステップ時刻表を作る
+      const times = [];
+      for (let i = 0; i <= finalStep; i++) {
+        const t = finalStep === 0 ? 1 : i / finalStep;
+        const eased = Math.pow(t, 1.75);
+        times.push(eased * totalDurationMs);
       }
-      tick();
+
+      const timers = [];
+      for (let step = 0; step <= finalStep; step++) {
+        const id = setTimeout(() => {
+          cards.forEach(c => c.classList.remove("roulette-spin"));
+          const slot = order[step % order.length];
+          const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+          targetCard.classList.add("roulette-spin");
+        }, times[step]);
+        timers.push(id);
+      }
+
+      const endTimer = setTimeout(() => {
+        cards.forEach(c => c.classList.remove("roulette-spin"));
+        dealerSeat = targetSeat;
+        localStorage.setItem("mj_dealer_seat", dealerSeat);
+        isSpinning = false;
+        btn.disabled = false;
+        applyDealerHighlight();
+        setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
+      }, totalDurationMs + 120);
+      timers.push(endTimer);
     }
 
     async function joinRoom(room) {
@@ -697,13 +694,6 @@
       localStorage.setItem("mj_sound", soundOn ? "on" : "off");
       updateSoundBtn();
       if (soundOn) playClickSound();
-    });
-
-    const voiceSelect = document.getElementById("voiceSelect");
-    voiceSelect.value = voiceMode;
-    voiceSelect.addEventListener("change", () => {
-      voiceMode = voiceSelect.value;
-      localStorage.setItem("mj_riichi_voice_mode", voiceMode);
     });
 
     document.querySelectorAll(".riichi-btn").forEach(btn => {
