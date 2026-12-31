@@ -475,6 +475,47 @@
       return true;
     }
 
+    function runRoulette(targetSeat, totalSteps = 18) {
+      if (isSpinning) return;
+      isSpinning = true;
+      const btn = document.getElementById("rouletteBtn");
+      btn.disabled = true;
+      applyDealerHighlight();
+
+      const cards = Array.from(document.querySelectorAll(".seat-card"));
+      const order = ["bottom", "right", "top", "left"];
+      const targetIndex = Math.max(0, order.findIndex(slot => {
+        const c = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        return c?.dataset.seat === targetSeat;
+      }));
+      const finalStep = totalSteps - (totalSteps % 4) + targetIndex;
+      let step = 0;
+
+      function tick() {
+        cards.forEach(c => c.classList.remove("roulette-spin"));
+        const slot = order[step % order.length];
+        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        targetCard.classList.add("roulette-spin");
+
+        step++;
+        if (step <= finalStep) {
+          const delay = 65 + Math.pow(step / Math.max(1, finalStep), 2.2) * 260;
+          setTimeout(tick, delay);
+        } else {
+          setTimeout(() => {
+            cards.forEach(c => c.classList.remove("roulette-spin"));
+            dealerSeat = targetSeat;
+            localStorage.setItem("mj_dealer_seat", dealerSeat);
+            isSpinning = false;
+            btn.disabled = false;
+            applyDealerHighlight();
+            setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
+          }, 220);
+        }
+      }
+      tick();
+    }
+
     async function joinRoom(room) {
       currentRoom = (room || "room01").trim();
       localStorage.setItem("mj_room", currentRoom);
@@ -501,13 +542,16 @@
             renderHistory();
           }
         })
+        .on("broadcast", { event: "roulette" }, ({ payload }) => {
+          if (!payload?.targetSeat) return;
+          runRoulette(payload.targetSeat, payload.steps || 18);
+        })
         .subscribe(status => {
           if (status === "SUBSCRIBED") setStatus("同期中", "ok");
           else if (status === "CHANNEL_ERROR") setStatus("再接続待ち", "err");
         });
     }
 
-    // リーチボタン（該当席 -1,000 / 合計差も -1,000 同期）
     document.querySelectorAll(".riichi-btn").forEach(btn => {
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -520,41 +564,18 @@
       });
     });
 
-    document.getElementById("rouletteBtn").addEventListener("click", () => {
+    document.getElementById("rouletteBtn").addEventListener("click", async () => {
       if (isSpinning) return;
-      isSpinning = true;
-      const btn = document.getElementById("rouletteBtn");
-      btn.disabled = true;
-      applyDealerHighlight();
-
-      const cards = Array.from(document.querySelectorAll(".seat-card"));
-      const order = ["bottom", "right", "top", "left"];
-      const totalSteps = 16 + Math.floor(Math.random() * 4);
-      let step = 0;
-
-      function tick() {
-        cards.forEach(c => c.classList.remove("roulette-spin"));
-        const slot = order[step % order.length];
-        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-        targetCard.classList.add("roulette-spin");
-
-        step++;
-        if (step <= totalSteps) {
-          const delay = 65 + Math.pow(step / totalSteps, 2.2) * 260;
-          setTimeout(tick, delay);
-        } else {
-          setTimeout(() => {
-            cards.forEach(c => c.classList.remove("roulette-spin"));
-            dealerSeat = targetCard.dataset.seat;
-            localStorage.setItem("mj_dealer_seat", dealerSeat);
-            isSpinning = false;
-            btn.disabled = false;
-            applyDealerHighlight();
-            setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
-          }, 220);
-        }
+      const targetSeat = SEATS[Math.floor(Math.random() * SEATS.length)];
+      const steps = 16 + Math.floor(Math.random() * 4);
+      if (channel && currentRoom) {
+        await channel.send({
+          type: "broadcast",
+          event: "roulette",
+          payload: { targetSeat, steps }
+        });
       }
-      tick();
+      runRoulette(targetSeat, steps);
     });
 
     document.getElementById("refreshBtn").addEventListener("click", async () => {
