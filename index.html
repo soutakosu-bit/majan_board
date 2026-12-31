@@ -53,6 +53,14 @@
     button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
     button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
     button.small { padding: 4px 10px; font-size: 11px; }
+    button.riichi-btn {
+      padding: 3px 10px;
+      font-size: 11px;
+      border-color: rgba(253, 230, 138, 0.65);
+      color: #fde68a;
+      background: rgba(212, 175, 55, 0.14);
+    }
+    button.riichi-btn:active { background: rgba(212, 175, 55, 0.35); }
 
     .room-strip {
       display: flex;
@@ -161,16 +169,17 @@
     @media (orientation: landscape) and (max-height: 520px) {
       body { padding: 6px 10px; gap: 6px; }
       button, input, select { padding: 5px 10px; font-size: 12px; }
+      button.riichi-btn { padding: 2px 8px; font-size: 10px; }
       .board-wrap {
         max-width: 860px;
         grid-template-columns: 1fr 1.15fr 1fr;
-        grid-template-rows: 78px 1fr 78px;
+        grid-template-rows: 86px 1fr 86px;
         gap: 6px;
       }
       .seat-card, .center-hub { min-height: 0; border-radius: 16px; padding: 4px 8px; gap: 1px; }
       .center-hub { border-radius: 28px; }
       .seat-wind { font-size: 11px; letter-spacing: 0.08em; }
-      .seat-score { font-size: 20px; }
+      .seat-score { font-size: 19px; }
       .seat-hint, .center-hint { display: none; }
       .center-total { font-size: 17px; }
       .center-sub { font-size: 11px; }
@@ -235,7 +244,7 @@
         <option value="north">視点：北</option>
       </select>
       <button id="rouletteBtn">親抽選</button>
-      <button id="refreshBtn" title="DB再取得 / 長押しや再読込でキャッシュ回避">更新</button>
+      <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
       <button id="historyBtn">履歴</button>
       <button id="saveBtn">保存</button>
     </div>
@@ -258,6 +267,7 @@
       <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-top">西</div>
       <div class="seat-score" id="score-top">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="top">リーチ -1,000</button>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
@@ -265,6 +275,7 @@
       <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-left">北</div>
       <div class="seat-score" id="score-left">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="left">リーチ -1,000</button>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
@@ -280,6 +291,7 @@
       <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-right">南</div>
       <div class="seat-score" id="score-right">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="right">リーチ -1,000</button>
       <div class="seat-hint">タップで加減算</div>
     </div>
 
@@ -287,6 +299,7 @@
       <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-bottom">東</div>
       <div class="seat-score" id="score-bottom">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="bottom">リーチ -1,000</button>
       <div class="seat-hint">タップで加減算</div>
     </div>
   </div>
@@ -494,7 +507,19 @@
         });
     }
 
-    // 親番ルーレット（東西南北を順番に光らせて決定）
+    // リーチボタン（該当席 -1,000 / 合計差も -1,000 同期）
+    document.querySelectorAll(".riichi-btn").forEach(btn => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (isSpinning) return;
+        const slot = btn.dataset.riichiSlot;
+        const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        const seat = card?.dataset.seat;
+        if (!seat) return;
+        await sendEvent(seat, -1000, "adjust");
+      });
+    });
+
     document.getElementById("rouletteBtn").addEventListener("click", () => {
       if (isSpinning) return;
       isSpinning = true;
@@ -503,7 +528,7 @@
       applyDealerHighlight();
 
       const cards = Array.from(document.querySelectorAll(".seat-card"));
-      const order = ["bottom", "right", "top", "left"]; // 東→南→西→北（時計回り）
+      const order = ["bottom", "right", "top", "left"];
       const totalSteps = 16 + Math.floor(Math.random() * 4);
       let step = 0;
 
@@ -532,7 +557,6 @@
       tick();
     });
 
-    // 更新ボタン（DB再取得＋Realtime再接続）
     document.getElementById("refreshBtn").addEventListener("click", async () => {
       if (!currentRoom) return;
       await joinRoom(currentRoom);
