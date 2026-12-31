@@ -52,6 +52,7 @@
     button { cursor: pointer; }
     button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
     button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
+    button.small { padding: 4px 10px; font-size: 11px; }
 
     .room-strip {
       display: flex;
@@ -119,8 +120,9 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 4px;
+      gap: 3px;
       text-align: center;
+      padding: 8px;
       cursor: pointer;
       transition: transform 0.12s ease, border-color 0.12s ease;
     }
@@ -130,6 +132,25 @@
     .center-hint { font-size: 10px; color: rgba(246, 244, 235, 0.65); }
     .seat-right { grid-column: 3; grid-row: 2; }
     .seat-bottom { grid-column: 2; grid-row: 3; }
+
+    /* スマホ横向きで1画面に収める調整 */
+    @media (orientation: landscape) and (max-height: 520px) {
+      body { padding: 6px 10px; gap: 6px; }
+      button, input, select { padding: 5px 10px; font-size: 12px; }
+      .board-wrap {
+        max-width: 860px;
+        grid-template-columns: 1fr 1.15fr 1fr;
+        grid-template-rows: 78px 1fr 78px;
+        gap: 6px;
+      }
+      .seat-card, .center-hub { min-height: 0; border-radius: 16px; padding: 4px 8px; gap: 1px; }
+      .center-hub { border-radius: 28px; }
+      .seat-wind { font-size: 11px; letter-spacing: 0.08em; }
+      .seat-score { font-size: 20px; }
+      .seat-hint, .center-hint { display: none; }
+      .center-total { font-size: 17px; }
+      .center-sub { font-size: 11px; }
+    }
 
     .modal-backdrop {
       position: fixed;
@@ -144,7 +165,7 @@
     .modal-backdrop.open { display: flex; }
     .modal {
       width: 100%;
-      max-width: 380px;
+      max-width: 420px;
       background: #09261e;
       border: 1.5px solid var(--gold);
       border-radius: 20px;
@@ -152,11 +173,31 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+      max-height: 85dvh;
     }
     .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .preset-grid button { border-radius: 12px; padding: 12px 6px; font-size: 15px; }
     .custom-row { display: flex; gap: 8px; }
     .custom-row input { flex: 1; border-radius: 12px; }
+
+    .history-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(4, 20, 15, 0.8);
+      border: 1px solid rgba(212, 175, 55, 0.2);
+      gap: 8px;
+    }
+    .history-time { color: rgba(246, 244, 235, 0.6); font-size: 11px; white-space: nowrap; }
   </style>
 </head>
 <body class="tabletop">
@@ -169,6 +210,7 @@
         <option value="west">視点：西</option>
         <option value="north">視点：北</option>
       </select>
+      <button id="historyBtn">履歴</button>
       <button id="saveBtn">保存</button>
     </div>
     <div class="btn-row">
@@ -199,9 +241,10 @@
     </div>
 
     <div class="center-hub" id="kyotakuHub" title="タップで本場 +1">
-      <div class="center-sub">合計点数</div>
-      <div class="center-total" id="totalScore">100,000</div>
+      <div class="center-sub">合計差</div>
+      <div class="center-total" id="totalScore">0</div>
       <div class="center-sub" id="kyotakuText">0本場</div>
+      <button type="button" class="small" id="resetHonbaBtn">本場0</button>
       <div class="center-hint">タップで本場+1</div>
     </div>
 
@@ -239,6 +282,16 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>操作履歴</strong>
+        <button id="closeHistoryModal">閉じる</button>
+      </div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+  </div>
+
   <script>
     const SUPABASE_URL = "https://gpitgefgskizldhzxzjr.supabase.co";
     const SUPABASE_KEY = "sb_publishable_nMUobLUL4cOyfsnA_TsinA_Th33U_Mx";
@@ -246,14 +299,14 @@
 
     const SEATS = ["top", "right", "bottom", "left"];
     const WIND_LABEL = { top: "西", right: "南", bottom: "東", left: "北" };
-    // 各視点で「下・右・上・左」にどのDB座席(seat)を割り当てるか（時計回り）
     const VIEW_MAP = {
-      east:  { bottom: "bottom", right: "right",  top: "top",    left: "left"   }, // 東・南・西・北
-      south: { bottom: "right",  right: "top",    top: "left",   left: "bottom" }, // 南・西・北・東
-      west:  { bottom: "top",    right: "left",   top: "bottom", left: "right"  }, // 西・北・東・南
-      north: { bottom: "left",   right: "bottom", top: "right",  left: "top"    }  // 北・東・南・西
+      east:  { bottom: "bottom", right: "right",  top: "top",    left: "left"   },
+      south: { bottom: "right",  right: "top",    top: "left",   left: "bottom" },
+      west:  { bottom: "top",    right: "left",   top: "bottom", left: "right"  },
+      north: { bottom: "left",   right: "bottom", top: "right",  left: "top"    }
     };
     const BASE_SCORE = 25000;
+    const EXPECTED_TOTAL = BASE_SCORE * 4;
 
     let currentRoom = "";
     let channel = null;
@@ -262,6 +315,7 @@
     let tabletopOn = true;
     let currentView = localStorage.getItem("mj_view") || "east";
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
+    let latestHonba = 0;
 
     function setStatus(msg, type = "") {
       const el = document.getElementById("statusText");
@@ -280,6 +334,11 @@
       }
     }
 
+    function formatDiff(diff) {
+      if (diff > 0) return "+" + diff.toLocaleString("ja-JP");
+      return diff.toLocaleString("ja-JP");
+    }
+
     function computeScores() {
       const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
       let honba = 0;
@@ -293,16 +352,42 @@
         if (ev.kind === "adjust" && SEATS.includes(ev.seat)) {
           scores[ev.seat] += Number(ev.delta || 0);
         } else if (ev.kind === "kyotaku") {
-          honba += Number(ev.delta || 0);
+          honba = Math.max(0, honba + Number(ev.delta || 0));
+        } else if (ev.kind === "honba_reset") {
+          honba = 0;
         }
       }
 
       latestScores = scores;
+      latestHonba = honba;
       applyViewLayout();
 
       const total = SEATS.reduce((sum, s) => sum + scores[s], 0);
-      document.getElementById("totalScore").textContent = total.toLocaleString("ja-JP");
-      document.getElementById("kyotakuText").textContent = `${Math.max(0, honba)}本場`;
+      const diff = total - EXPECTED_TOTAL;
+      const totalEl = document.getElementById("totalScore");
+      totalEl.textContent = formatDiff(diff);
+      totalEl.style.color = diff === 0 ? "var(--mint)" : "#fde68a";
+      document.getElementById("kyotakuText").textContent = `${honba}本場`;
+    }
+
+    function renderHistory() {
+      const list = document.getElementById("historyList");
+      if (!events.length) {
+        list.innerHTML = `<div class="history-item">履歴はまだありません</div>`;
+        return;
+      }
+      const rows = [...events].reverse().slice(0, 60).map(ev => {
+        const time = ev.created_at
+          ? new Date(ev.created_at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+          : "";
+        let label = "";
+        if (ev.kind === "reset") label = "リセット";
+        else if (ev.kind === "honba_reset") label = "本場を0にリセット";
+        else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
+        else label = `${WIND_LABEL[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
+        return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
+      });
+      list.innerHTML = rows.join("");
     }
 
     async function loadEvents() {
@@ -360,6 +445,9 @@
         }, payload => {
           events.push(payload.new);
           computeScores();
+          if (document.getElementById("historyModal").classList.contains("open")) {
+            renderHistory();
+          }
         })
         .subscribe(status => {
           if (status === "SUBSCRIBED") setStatus("同期中", "ok");
@@ -367,12 +455,19 @@
         });
     }
 
-    // 本場タップで +1
     document.getElementById("kyotakuHub").addEventListener("click", async () => {
       await sendEvent("top", 1, "kyotaku");
     });
 
-    // 座席タップで加減算モーダル
+    document.getElementById("resetHonbaBtn").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (latestHonba === 0) return;
+      const ok = await sendEvent("top", 0, "honba_reset");
+      if (!ok && currentRoom) {
+        await sendEvent("top", -latestHonba, "kyotaku");
+      }
+    });
+
     const modal = document.getElementById("modal");
     const customInput = document.getElementById("customDelta");
     document.querySelectorAll(".seat-card").forEach(card => {
@@ -385,7 +480,6 @@
     });
     document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
 
-    // プリセットは入力欄へ累積加算（送信はしない）
     modal.querySelectorAll(".preset-grid button").forEach(btn => {
       btn.addEventListener("click", () => {
         const add = Number(btn.dataset.delta);
@@ -395,7 +489,6 @@
       });
     });
 
-    // 送信ボタンで反映（自由入力もそのまま送信）
     document.getElementById("applyCustom").addEventListener("click", async () => {
       const val = parseInt(customInput.value, 10);
       if (!val) return;
@@ -403,7 +496,13 @@
       await sendEvent(activeSeat, val, "adjust");
     });
 
-    // 卓置きON/OFF
+    const historyModal = document.getElementById("historyModal");
+    document.getElementById("historyBtn").addEventListener("click", () => {
+      renderHistory();
+      historyModal.classList.add("open");
+    });
+    document.getElementById("closeHistoryModal").addEventListener("click", () => historyModal.classList.remove("open"));
+
     const tabletopBtn = document.getElementById("tabletopBtn");
     tabletopBtn.addEventListener("click", () => {
       tabletopOn = !tabletopOn;
@@ -412,7 +511,6 @@
       tabletopBtn.classList.toggle("active", tabletopOn);
     });
 
-    // 自分視点の切替（スマホ手持ちで見やすいよう自動で正対表示にする）
     const viewSelect = document.getElementById("viewSelect");
     viewSelect.value = currentView;
     viewSelect.addEventListener("change", () => {
@@ -425,7 +523,6 @@
       applyViewLayout();
     });
 
-    // 戻す（直近のadjustまたは本場を逆算で打ち消し）
     document.getElementById("undoBtn").addEventListener("click", async () => {
       for (let i = events.length - 1; i >= 0; i--) {
         if (events[i].kind === "reset") break;
