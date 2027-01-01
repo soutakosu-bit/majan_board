@@ -105,21 +105,6 @@
       transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
     }
     .seat-card:active { transform: scale(0.98); border-color: var(--gold); }
-    .seat-card.dealer {
-      border-color: var(--gold);
-      box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.45), 0 0 20px rgba(212, 175, 55, 0.25);
-    }
-    .dealer-badge {
-      display: none;
-      font-size: 10px;
-      font-weight: 800;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--gold);
-      color: #07221a;
-      letter-spacing: 0.08em;
-    }
-    .seat-card.dealer .dealer-badge { display: inline-block; }
     .seat-wind { font-size: 13px; color: #e5dec9; letter-spacing: 0.15em; }
     .seat-score { font-size: clamp(24px, 5vw, 36px); font-weight: 800; font-variant-numeric: tabular-nums; }
     .seat-hint { font-size: 11px; color: rgba(246, 244, 235, 0.65); }
@@ -249,12 +234,6 @@
         <option value="west">視点：西</option>
         <option value="north">視点：北</option>
       </select>
-      <select id="dealerSelect" aria-label="親の選択">
-        <option value="east">親：東</option>
-        <option value="south">親：南</option>
-        <option value="west">親：西</option>
-        <option value="north">親：北</option>
-      </select>
       <button id="soundBtn" class="active">音：ON</button>
       <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
       <button id="historyBtn">履歴</button>
@@ -271,7 +250,6 @@
 
   <div class="board-wrap">
     <div class="seat-card seat-top" data-slot="top" data-seat="top">
-      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-top">西</div>
       <div class="seat-score" id="score-top">25,000</div>
       <button type="button" class="riichi-btn" data-riichi-slot="top">リーチ -1,000</button>
@@ -279,7 +257,6 @@
     </div>
 
     <div class="seat-card seat-left" data-slot="left" data-seat="left">
-      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-left">北</div>
       <div class="seat-score" id="score-left">25,000</div>
       <button type="button" class="riichi-btn" data-riichi-slot="left">リーチ -1,000</button>
@@ -295,7 +272,6 @@
     </div>
 
     <div class="seat-card seat-right" data-slot="right" data-seat="right">
-      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-right">南</div>
       <div class="seat-score" id="score-right">25,000</div>
       <button type="button" class="riichi-btn" data-riichi-slot="right">リーチ -1,000</button>
@@ -303,7 +279,6 @@
     </div>
 
     <div class="seat-card seat-bottom" data-slot="bottom" data-seat="bottom">
-      <span class="dealer-badge">親</span>
       <div class="seat-wind" id="wind-bottom">東</div>
       <div class="seat-score" id="score-bottom">25,000</div>
       <button type="button" class="riichi-btn" data-riichi-slot="bottom">リーチ -1,000</button>
@@ -350,9 +325,7 @@
     const SEATS = ["top", "right", "bottom", "left"];
     const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"];
     const BASE_WINDS = ["東", "南", "西", "北"];
-    const WIND_KEYS = ["east", "south", "west", "north"];
     const VIEW_TO_WIND_OFFSET = { east: 0, south: 1, west: 2, north: 3 };
-    const WIND_KEY_TO_LABEL = { east: "東", south: "南", west: "西", north: "北" };
     const BASE_SCORE = 25000;
     const EXPECTED_TOTAL = BASE_SCORE * 4;
 
@@ -364,22 +337,9 @@
     let soundOn = localStorage.getItem("mj_sound") !== "off";
     let lastRiichiVoice = null;
     let currentView = localStorage.getItem("mj_view") || "east";
-    let dealerWind = localStorage.getItem("mj_dealer_wind") || "east";
-    let dealerSeat = localStorage.getItem("mj_dealer_seat") || "bottom";
-    let seatWindMap = buildSeatWindMap(dealerSeat);
+    const seatWindMap = { bottom: "東", right: "南", top: "西", left: "北" };
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
-
-    function buildSeatWindMap(eastSeat) {
-      const start = CLOCKWISE_SEATS.includes(eastSeat) ? eastSeat : "bottom";
-      const startIdx = CLOCKWISE_SEATS.indexOf(start);
-      const map = {};
-      for (let i = 0; i < CLOCKWISE_SEATS.length; i++) {
-        const seat = CLOCKWISE_SEATS[(startIdx + i) % CLOCKWISE_SEATS.length];
-        map[seat] = BASE_WINDS[i];
-      }
-      return map;
-    }
 
     function getWindLabel(seat) {
       return seatWindMap[seat] || "東";
@@ -490,22 +450,6 @@
       el.className = "status " + type;
     }
 
-    function syncDealerSelectUI() {
-      const el = document.getElementById("dealerSelect");
-      if (el && WIND_KEY_TO_LABEL[dealerWind]) {
-        el.value = dealerWind;
-      }
-    }
-
-    function applyDealerHighlight() {
-      const targetLabel = WIND_KEY_TO_LABEL[dealerWind] || "東";
-      document.querySelectorAll(".seat-card").forEach(card => {
-        const windEl = card.querySelector(".seat-wind");
-        const isDealer = windEl && windEl.textContent === targetLabel;
-        card.classList.toggle("dealer", Boolean(isDealer));
-      });
-    }
-
     function applyViewLayout() {
       const { map, slotToWind } = getSlotToSeatMap();
       for (const slot of SEATS) {
@@ -515,8 +459,6 @@
         document.getElementById("wind-" + slot).textContent = slotToWind[slot];
         document.getElementById("score-" + slot).textContent = latestScores[seat].toLocaleString("ja-JP");
       }
-      syncDealerSelectUI();
-      applyDealerHighlight();
     }
 
     function formatDiff(diff) {
@@ -527,8 +469,6 @@
     function computeScores() {
       const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
       let honba = 0;
-      let latestDealer = dealerSeat || "bottom";
-      let latestDealerWind = dealerWind || "east";
 
       let startIdx = 0;
       for (let i = events.length - 1; i >= 0; i--) {
@@ -542,20 +482,8 @@
           honba = Math.max(0, honba + Number(ev.delta || 0));
         } else if (ev.kind === "honba_reset") {
           honba = 0;
-        } else if (ev.kind === "dealer_spin") {
-          const idx = ((Number(ev.delta) || 0) % 4 + 4) % 4;
-          latestDealerWind = WIND_KEYS[idx];
-          if (SEATS.includes(ev.seat)) {
-            latestDealer = ev.seat;
-          }
         }
       }
-
-      dealerSeat = latestDealer;
-      dealerWind = latestDealerWind;
-      seatWindMap = buildSeatWindMap(dealerSeat);
-      localStorage.setItem("mj_dealer_seat", dealerSeat);
-      localStorage.setItem("mj_dealer_wind", dealerWind);
 
       latestScores = scores;
       latestHonba = honba;
@@ -583,10 +511,7 @@
         if (ev.kind === "reset") label = "リセット";
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
-        else if (ev.kind === "dealer_spin") {
-          const idx = ((Number(ev.delta) || 0) % 4 + 4) % 4;
-          label = `親設定 → ${BASE_WINDS[idx]}`;
-        } else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
+        else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
       list.innerHTML = rows.join("");
@@ -756,16 +681,6 @@
       tabletopBtn.textContent = "卓置き：OFF";
       tabletopBtn.classList.remove("active");
       applyViewLayout();
-    });
-
-    const dealerSelect = document.getElementById("dealerSelect");
-    dealerSelect.value = dealerWind;
-    dealerSelect.addEventListener("change", async () => {
-      dealerWind = dealerSelect.value;
-      localStorage.setItem("mj_dealer_wind", dealerWind);
-      applyDealerHighlight();
-      const windIndex = Math.max(0, WIND_KEYS.indexOf(dealerWind));
-      await sendEvent("top", windIndex, "dealer_spin");
     });
 
     document.getElementById("undoBtn").addEventListener("click", async () => {
