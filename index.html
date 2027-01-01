@@ -627,27 +627,24 @@
 
     function runRoulette(targetSeat, totalSteps = 18) {
       if (isSpinning) return;
+      const resolvedTarget = CLOCKWISE_SEATS.includes(targetSeat) ? targetSeat : CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
       isSpinning = true;
-      pendingDealerSeat = targetSeat;
+      pendingDealerSeat = resolvedTarget;
       setViewToEastForRoulette();
       const btn = document.getElementById("rouletteBtn");
       btn.disabled = true;
       applyViewLayout();
 
       const cards = Array.from(document.querySelectorAll(".seat-card"));
-      const order = ["bottom", "right", "top", "left"];
-      const targetIndex = Math.max(0, order.findIndex(slot => {
-        const c = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-        return c?.dataset.seat === targetSeat;
-      }));
-      const finalStep = totalSteps - (totalSteps % 4) + targetIndex;
+      const targetIndex = CLOCKWISE_SEATS.indexOf(resolvedTarget);
+      const finalStep = totalSteps - (totalSteps % CLOCKWISE_SEATS.length) + targetIndex;
       let step = 0;
 
       function tick() {
         cards.forEach(c => c.classList.remove("roulette-spin"));
-        const slot = order[step % order.length];
+        const slot = CLOCKWISE_SEATS[step % CLOCKWISE_SEATS.length];
         const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-        targetCard.classList.add("roulette-spin");
+        if (targetCard) targetCard.classList.add("roulette-spin");
 
         step++;
         if (step <= finalStep) {
@@ -656,7 +653,7 @@
         } else {
           setTimeout(() => {
             cards.forEach(c => c.classList.remove("roulette-spin"));
-            dealerSeat = pendingDealerSeat || targetSeat;
+            dealerSeat = pendingDealerSeat || resolvedTarget;
             pendingDealerSeat = null;
             seatWindMap = buildSeatWindMap(dealerSeat);
             localStorage.setItem("mj_dealer_seat", dealerSeat);
@@ -736,8 +733,8 @@
 
     document.getElementById("rouletteBtn").addEventListener("click", async () => {
       if (isSpinning) return;
-      const targetSeat = SEATS[Math.floor(Math.random() * SEATS.length)];
-      const steps = 16 + Math.floor(Math.random() * 4);
+      const targetSeat = CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
+      const steps = 16 + Math.floor(Math.random() * 5);
       const inserted = await sendEvent(targetSeat, steps, "dealer_spin");
       if (inserted) {
         if (inserted.id != null) seenSpinIds.add(inserted.id);
