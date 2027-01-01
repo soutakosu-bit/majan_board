@@ -367,29 +367,17 @@
     let lastRiichiVoice = null;
     let currentView = localStorage.getItem("mj_view") || "east";
     let dealerSeat = localStorage.getItem("mj_dealer_seat") || "bottom";
-    let windOffset = Number(localStorage.getItem("mj_wind_offset") || "0");
-    let seatWindMap = buildSeatWindMapByOffset(dealerSeat, windOffset);
+    let seatWindMap = buildSeatWindMap(dealerSeat);
     let isSpinning = false;
     let pendingDealerSeat = null;
-    let pendingWindOffset = null;
     let seenSpinIds = new Set();
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
 
-    function unpackSpinDelta(rawDelta) {
-      const n = Number(rawDelta || 0);
-      if (n >= 100) {
-        const offset = Math.abs(n) % 10;
-        const steps = Math.floor(n / 10);
-        return { steps: steps || 18, offset: offset % 4 };
-      }
-      return { steps: n || 18, offset: 0 };
-    }
-
-    function buildSeatWindMapByOffset(eastSeat, offset = 0) {
+    // 止まった席（dealerSeat）を「東」とし、反時計回りに「東・南・西・北」を割り振る
+    function buildSeatWindMap(eastSeat) {
       const start = CLOCKWISE_SEATS.includes(eastSeat) ? eastSeat : "bottom";
-      const safeOffset = ((Number(offset) || 0) % 4 + 4) % 4;
-      const startIdx = (CLOCKWISE_SEATS.indexOf(start) + safeOffset) % CLOCKWISE_SEATS.length;
+      const startIdx = CLOCKWISE_SEATS.indexOf(start);
       const map = {};
       for (let i = 0; i < CLOCKWISE_SEATS.length; i++) {
         const seat = CLOCKWISE_SEATS[(startIdx + i) % CLOCKWISE_SEATS.length];
@@ -543,7 +531,6 @@
       const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
       let honba = 0;
       let latestDealer = dealerSeat || "bottom";
-      let latestOffset = windOffset || 0;
 
       let startIdx = 0;
       for (let i = events.length - 1; i >= 0; i--) {
@@ -559,19 +546,15 @@
           honba = 0;
         } else if (ev.kind === "dealer_spin" && SEATS.includes(ev.seat)) {
           latestDealer = ev.seat;
-          latestOffset = unpackSpinDelta(ev.delta).offset;
         }
       }
 
       if (!isSpinning) {
         dealerSeat = latestDealer;
-        windOffset = latestOffset;
-        seatWindMap = buildSeatWindMapByOffset(dealerSeat, windOffset);
+        seatWindMap = buildSeatWindMap(dealerSeat);
         localStorage.setItem("mj_dealer_seat", dealerSeat);
-        localStorage.setItem("mj_wind_offset", String(windOffset));
       } else {
         pendingDealerSeat = latestDealer;
-        pendingWindOffset = latestOffset;
       }
 
       latestScores = scores;
@@ -600,11 +583,8 @@
         if (ev.kind === "reset") label = "リセット";
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
-        else if (ev.kind === "dealer_spin") {
-          const { offset } = unpackSpinDelta(ev.delta);
-          const map = buildSeatWindMapByOffset(ev.seat, offset);
-          label = `親抽選 → ${map[ev.seat] || "東"}`;
-        } else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
+        else if (ev.kind === "dealer_spin") label = `親抽選 → ${buildSeatWindMap(ev.seat)[ev.seat]}（東）`;
+        else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
       list.innerHTML = rows.join("");
@@ -646,15 +626,13 @@
       return data;
     }
 
-    function runRoulette(targetSeat, rawDelta = 18) {
+    function runRoulette(targetSeat, totalSteps = 18) {
       if (isSpinning) return;
-      const { steps, offset } = unpackSpinDelta(rawDelta);
       const resolvedTarget = CLOCKWISE_SEATS.includes(targetSeat)
         ? targetSeat
         : CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
       isSpinning = true;
       pendingDealerSeat = resolvedTarget;
-      pendingWindOffset = offset;
       setViewToEastForRoulette();
       const btn = document.getElementById("rouletteBtn");
       btn.disabled = true;
@@ -662,6 +640,7 @@
 
       const cards = Array.from(document.querySelectorAll(".seat-card"));
       const targetIndex = CLOCKWISE_SEATS.indexOf(resolvedTarget);
+      const steps = Math.max(16, Number(totalSteps) || 18);
       const finalStep = steps - (steps % CLOCKWISE_SEATS.length) + targetIndex;
       let step = 0;
 
@@ -679,12 +658,9 @@
           setTimeout(() => {
             cards.forEach(c => c.classList.remove("roulette-spin"));
             dealerSeat = pendingDealerSeat || resolvedTarget;
-            windOffset = pendingWindOffset ?? offset;
             pendingDealerSeat = null;
-            pendingWindOffset = null;
-            seatWindMap = buildSeatWindMapByOffset(dealerSeat, windOffset);
+            seatWindMap = buildSeatWindMap(dealerSeat);
             localStorage.setItem("mj_dealer_seat", dealerSeat);
-            localStorage.setItem("mj_wind_offset", String(windOffset));
             isSpinning = false;
             btn.disabled = false;
             applyViewLayout();
@@ -720,7 +696,7 @@
           if (row.kind === "dealer_spin" && SEATS.includes(row.seat)) {
             if (row.id == null || !seenSpinIds.has(row.id)) {
               if (row.id != null) seenSpinIds.add(row.id);
-              runRoulette(row.seat, Number(row.delta) || 180);
+              runRoulette(row.seat, Number(row.delta) || 18);
             }
           }
           if (document.getElementById("historyModal").classList.contains("open")) {
@@ -762,13 +738,11 @@
     document.getElementById("rouletteBtn").addEventListener("click", async () => {
       if (isSpinning) return;
       const targetSeat = CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
-      const randomOffset = Math.floor(Math.random() * CLOCKWISE_SEATS.length);
       const steps = 16 + Math.floor(Math.random() * 5);
-      const packedDelta = steps * 10 + randomOffset;
-      const inserted = await sendEvent(targetSeat, packedDelta, "dealer_spin");
+      const inserted = await sendEvent(targetSeat, steps, "dealer_spin");
       if (inserted) {
         if (inserted.id != null) seenSpinIds.add(inserted.id);
-        runRoulette(targetSeat, packedDelta);
+        runRoulette(targetSeat, steps);
       }
     });
 
