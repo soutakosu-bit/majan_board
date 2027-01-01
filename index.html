@@ -350,6 +350,7 @@
     const SEATS = ["top", "right", "bottom", "left"];
     const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"];
     const BASE_WINDS = ["東", "南", "西", "北"];
+    const WIND_KEYS = ["east", "south", "west", "north"];
     const VIEW_TO_WIND_OFFSET = { east: 0, south: 1, west: 2, north: 3 };
     const WIND_KEY_TO_LABEL = { east: "東", south: "南", west: "西", north: "北" };
     const BASE_SCORE = 25000;
@@ -542,13 +543,10 @@
         } else if (ev.kind === "honba_reset") {
           honba = 0;
         } else if (ev.kind === "dealer_spin") {
-          if (WIND_KEY_TO_LABEL[ev.seat]) {
-            latestDealerWind = ev.seat;
-          } else if (SEATS.includes(ev.seat)) {
+          const idx = ((Number(ev.delta) || 0) % 4 + 4) % 4;
+          latestDealerWind = WIND_KEYS[idx];
+          if (SEATS.includes(ev.seat)) {
             latestDealer = ev.seat;
-            const label = buildSeatWindMap(latestDealer)[latestDealer];
-            const found = Object.entries(WIND_KEY_TO_LABEL).find(([, v]) => v === label);
-            if (found) latestDealerWind = found[0];
           }
         }
       }
@@ -586,8 +584,8 @@
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
         else if (ev.kind === "dealer_spin") {
-          const wLabel = WIND_KEY_TO_LABEL[ev.seat] || buildSeatWindMap(ev.seat)[ev.seat] || "東";
-          label = `親設定 → ${wLabel}`;
+          const idx = ((Number(ev.delta) || 0) % 4 + 4) % 4;
+          label = `親設定 → ${BASE_WINDS[idx]}`;
         } else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
@@ -765,9 +763,9 @@
     dealerSelect.addEventListener("change", async () => {
       dealerWind = dealerSelect.value;
       localStorage.setItem("mj_dealer_wind", dealerWind);
-      playClickSound();
       applyDealerHighlight();
-      await sendEvent(dealerWind, 0, "dealer_spin");
+      const windIndex = Math.max(0, WIND_KEYS.indexOf(dealerWind));
+      await sendEvent("top", windIndex, "dealer_spin");
     });
 
     document.getElementById("undoBtn").addEventListener("click", async () => {
