@@ -374,6 +374,7 @@
     let dealerSeat = localStorage.getItem("mj_dealer_seat") || "bottom";
     let seatWindMap = buildSeatWindMap(dealerSeat);
     let isSpinning = false;
+    let pendingDealerSeat = null;
     let seenSpinIds = new Set();
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
@@ -390,6 +391,7 @@
     }
 
     function getWindLabel(seat) {
+      if (isSpinning) return "？";
       return seatWindMap[seat] || "東";
     }
 
@@ -521,9 +523,13 @@
         }
       }
 
-      dealerSeat = latestDealer;
-      seatWindMap = buildSeatWindMap(dealerSeat);
-      localStorage.setItem("mj_dealer_seat", dealerSeat);
+      if (!isSpinning) {
+        dealerSeat = latestDealer;
+        seatWindMap = buildSeatWindMap(dealerSeat);
+        localStorage.setItem("mj_dealer_seat", dealerSeat);
+      } else {
+        pendingDealerSeat = latestDealer;
+      }
 
       latestScores = scores;
       latestHonba = honba;
@@ -551,8 +557,8 @@
         if (ev.kind === "reset") label = "リセット";
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
-        else if (ev.kind === "dealer_spin") label = `親抽選 → ${getWindLabel(ev.seat)}（東）`;
-        else label = `${getWindLabel(ev.seat)} ${formatDiff(Number(ev.delta || 0))}`;
+        else if (ev.kind === "dealer_spin") label = `親抽選 → ${buildSeatWindMap(ev.seat)[ev.seat]}（東）`;
+        else label = `${buildSeatWindMap(dealerSeat)[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
       list.innerHTML = rows.join("");
@@ -597,9 +603,10 @@
     function runRoulette(targetSeat, totalSteps = 18) {
       if (isSpinning) return;
       isSpinning = true;
+      pendingDealerSeat = targetSeat;
       const btn = document.getElementById("rouletteBtn");
       btn.disabled = true;
-      applyDealerHighlight();
+      applyViewLayout(); // 回転中は「？」表示にしてどこになるか隠す
 
       const cards = Array.from(document.querySelectorAll(".seat-card"));
       const order = ["bottom", "right", "top", "left"];
@@ -623,13 +630,14 @@
         } else {
           setTimeout(() => {
             cards.forEach(c => c.classList.remove("roulette-spin"));
-            dealerSeat = targetSeat;
+            dealerSeat = pendingDealerSeat || targetSeat;
+            pendingDealerSeat = null;
             seatWindMap = buildSeatWindMap(dealerSeat);
             localStorage.setItem("mj_dealer_seat", dealerSeat);
             isSpinning = false;
             btn.disabled = false;
-            applyViewLayout();
-            setStatus(`親：${getWindLabel(dealerSeat)}`, "ok");
+            applyViewLayout(); // 止まった瞬間に東・南・西・北を確定表示
+            setStatus(`親：${seatWindMap[dealerSeat]}`, "ok");
           }, 180);
         }
       }
