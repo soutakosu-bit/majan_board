@@ -105,12 +105,6 @@
       transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
     }
     .seat-card:active { transform: scale(0.98); border-color: var(--gold); }
-    .seat-card.roulette-spin {
-      border-color: #fde68a;
-      background: rgba(212, 175, 55, 0.22);
-      box-shadow: 0 0 18px rgba(253, 230, 138, 0.45);
-      transform: scale(1.02);
-    }
     .seat-card.dealer {
       border-color: var(--gold);
       box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.45), 0 0 20px rgba(212, 175, 55, 0.25);
@@ -133,9 +127,6 @@
     .tabletop .seat-top { transform: rotate(180deg); }
     .tabletop .seat-left { transform: rotate(90deg); }
     .tabletop .seat-right { transform: rotate(-90deg); }
-    .tabletop .seat-top.roulette-spin { transform: rotate(180deg) scale(1.02); }
-    .tabletop .seat-left.roulette-spin { transform: rotate(90deg) scale(1.02); }
-    .tabletop .seat-right.roulette-spin { transform: rotate(-90deg) scale(1.02); }
 
     .seat-top { grid-column: 2; grid-row: 1; }
     .seat-left { grid-column: 1; grid-row: 2; }
@@ -259,7 +250,6 @@
         <option value="north">視点：北</option>
       </select>
       <button id="soundBtn" class="active">音：ON</button>
-      <button id="rouletteBtn">親抽選</button>
       <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
       <button id="historyBtn">履歴</button>
     </div>
@@ -352,7 +342,7 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const SEATS = ["top", "right", "bottom", "left"];
-    const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"]; // 下→右→上→左
+    const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"];
     const BASE_WINDS = ["東", "南", "西", "北"];
     const VIEW_TO_WIND_OFFSET = { east: 0, south: 1, west: 2, north: 3 };
     const BASE_SCORE = 25000;
@@ -368,13 +358,9 @@
     let currentView = localStorage.getItem("mj_view") || "east";
     let dealerSeat = localStorage.getItem("mj_dealer_seat") || "bottom";
     let seatWindMap = buildSeatWindMap(dealerSeat);
-    let isSpinning = false;
-    let pendingDealerSeat = null;
-    let seenSpinIds = new Set();
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
 
-    // 止まった席（dealerSeat）を「東」とし、反時計回りに「東・南・西・北」を割り振る
     function buildSeatWindMap(eastSeat) {
       const start = CLOCKWISE_SEATS.includes(eastSeat) ? eastSeat : "bottom";
       const startIdx = CLOCKWISE_SEATS.indexOf(start);
@@ -387,19 +373,10 @@
     }
 
     function getWindLabel(seat) {
-      if (isSpinning) return "？";
       return seatWindMap[seat] || "東";
     }
 
     function getSlotToSeatMap() {
-      // 親抽選で止まった枠（dealerSeat）を起点に、下→右→上→左へ 東・南・西・北 を割り振る
-      const baseSlotWind = {};
-      const startIdx = Math.max(0, CLOCKWISE_SEATS.indexOf(dealerSeat || "bottom"));
-      for (let i = 0; i < CLOCKWISE_SEATS.length; i++) {
-        baseSlotWind[CLOCKWISE_SEATS[(startIdx + i) % CLOCKWISE_SEATS.length]] = BASE_WINDS[i];
-      }
-
-      // 自分が選んだ視点の風が下（bottom）に来るように、画面枠を回転させる
       const offset = VIEW_TO_WIND_OFFSET[currentView] ?? 0;
       const windToSeat = {};
       for (const seat of SEATS) {
@@ -418,7 +395,7 @@
         const targetWind = slotToWind[slot];
         map[slot] = windToSeat[targetWind] || slot;
       }
-      return { map, slotToWind, baseSlotWind };
+      return { map, slotToWind };
     }
 
     const riichiAudioBank = {
@@ -506,7 +483,7 @@
 
     function applyDealerHighlight() {
       document.querySelectorAll(".seat-card").forEach(card => {
-        card.classList.toggle("dealer", !isSpinning && dealerSeat && card.dataset.slot === dealerSeat);
+        card.classList.toggle("dealer", dealerSeat && card.dataset.slot === dealerSeat);
       });
     }
 
@@ -516,24 +493,10 @@
         const seat = map[slot];
         const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
         card.dataset.seat = seat;
-        document.getElementById("wind-" + slot).textContent = isSpinning ? "？" : slotToWind[slot];
+        document.getElementById("wind-" + slot).textContent = slotToWind[slot];
         document.getElementById("score-" + slot).textContent = latestScores[seat].toLocaleString("ja-JP");
       }
       applyDealerHighlight();
-    }
-
-    function setViewToEastForRoulette() {
-      currentView = "east";
-      localStorage.setItem("mj_view", currentView);
-      const viewSelectEl = document.getElementById("viewSelect");
-      if (viewSelectEl) viewSelectEl.value = "east";
-      tabletopOn = false;
-      document.body.classList.remove("tabletop");
-      const tabletopBtnEl = document.getElementById("tabletopBtn");
-      if (tabletopBtnEl) {
-        tabletopBtnEl.textContent = "卓置き：OFF";
-        tabletopBtnEl.classList.remove("active");
-      }
     }
 
     function formatDiff(diff) {
@@ -563,13 +526,9 @@
         }
       }
 
-      if (!isSpinning) {
-        dealerSeat = latestDealer;
-        seatWindMap = buildSeatWindMap(dealerSeat);
-        localStorage.setItem("mj_dealer_seat", dealerSeat);
-      } else {
-        pendingDealerSeat = latestDealer;
-      }
+      dealerSeat = latestDealer;
+      seatWindMap = buildSeatWindMap(dealerSeat);
+      localStorage.setItem("mj_dealer_seat", dealerSeat);
 
       latestScores = scores;
       latestHonba = honba;
@@ -597,7 +556,7 @@
         if (ev.kind === "reset") label = "リセット";
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
-        else if (ev.kind === "dealer_spin") label = `親抽選 → ${buildSeatWindMap(ev.seat)[ev.seat]}（東）`;
+        else if (ev.kind === "dealer_spin") label = `親設定 → ${buildSeatWindMap(ev.seat)[ev.seat]}（東）`;
         else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
@@ -616,9 +575,6 @@
         return;
       }
       events = data || [];
-      for (const ev of events) {
-        if (ev.kind === "dealer_spin" && ev.id != null) seenSpinIds.add(ev.id);
-      }
       computeScores();
     }
 
@@ -640,51 +596,6 @@
       return data;
     }
 
-    function runRoulette(targetSeat, totalSteps = 18) {
-      if (isSpinning) return;
-      const resolvedTarget = CLOCKWISE_SEATS.includes(targetSeat)
-        ? targetSeat
-        : CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
-      isSpinning = true;
-      pendingDealerSeat = resolvedTarget;
-      setViewToEastForRoulette();
-      const btn = document.getElementById("rouletteBtn");
-      btn.disabled = true;
-      applyViewLayout();
-
-      const cards = Array.from(document.querySelectorAll(".seat-card"));
-      const targetIndex = CLOCKWISE_SEATS.indexOf(resolvedTarget);
-      const steps = Math.max(16, Number(totalSteps) || 18);
-      const finalStep = steps - (steps % CLOCKWISE_SEATS.length) + targetIndex;
-      let step = 0;
-
-      function tick() {
-        cards.forEach(c => c.classList.remove("roulette-spin"));
-        const slot = CLOCKWISE_SEATS[step % CLOCKWISE_SEATS.length];
-        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-        if (targetCard) targetCard.classList.add("roulette-spin");
-
-        step++;
-        if (step <= finalStep) {
-          const delay = 55 + Math.pow(step / Math.max(1, finalStep), 2.3) * 240;
-          setTimeout(tick, delay);
-        } else {
-          setTimeout(() => {
-            cards.forEach(c => c.classList.remove("roulette-spin"));
-            dealerSeat = pendingDealerSeat || resolvedTarget;
-            pendingDealerSeat = null;
-            seatWindMap = buildSeatWindMap(dealerSeat);
-            localStorage.setItem("mj_dealer_seat", dealerSeat);
-            isSpinning = false;
-            btn.disabled = false;
-            applyViewLayout();
-            setStatus("親：東（視点を変更してください）", "ok");
-          }, 180);
-        }
-      }
-      tick();
-    }
-
     async function joinRoom(room) {
       currentRoom = (room || "room01").trim();
       localStorage.setItem("mj_room", currentRoom);
@@ -704,15 +615,8 @@
           table: "score_events",
           filter: `room_code=eq.${currentRoom}`
         }, payload => {
-          const row = payload.new;
-          events.push(row);
+          events.push(payload.new);
           computeScores();
-          if (row.kind === "dealer_spin" && SEATS.includes(row.seat)) {
-            if (row.id == null || !seenSpinIds.has(row.id)) {
-              if (row.id != null) seenSpinIds.add(row.id);
-              runRoulette(row.seat, Number(row.delta) || 18);
-            }
-          }
           if (document.getElementById("historyModal").classList.contains("open")) {
             renderHistory();
           }
@@ -739,7 +643,6 @@
     document.querySelectorAll(".riichi-btn").forEach(btn => {
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (isSpinning) return;
         const slot = btn.dataset.riichiSlot;
         const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
         const seat = card?.dataset.seat;
@@ -747,17 +650,6 @@
         playRiichiVoice();
         await sendEvent(seat, -1000, "adjust");
       });
-    });
-
-    document.getElementById("rouletteBtn").addEventListener("click", async () => {
-      if (isSpinning) return;
-      const targetSeat = CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
-      const steps = 16 + Math.floor(Math.random() * 5);
-      const inserted = await sendEvent(targetSeat, steps, "dealer_spin");
-      if (inserted) {
-        if (inserted.id != null) seenSpinIds.add(inserted.id);
-        runRoulette(targetSeat, steps);
-      }
     });
 
     document.getElementById("refreshBtn").addEventListener("click", async () => {
@@ -785,7 +677,6 @@
     const customInput = document.getElementById("customDelta");
     document.querySelectorAll(".seat-card").forEach(card => {
       card.addEventListener("click", () => {
-        if (isSpinning) return;
         activeSeat = card.dataset.seat;
         document.getElementById("modalTitle").textContent = `${getWindLabel(activeSeat)} の加減算`;
         customInput.value = "";
