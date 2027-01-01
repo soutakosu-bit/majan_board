@@ -1,4 +1,397 @@
-function getSlotToSeatMap() {
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>麻雀 卓置き点数ボード（4人同期・本場版）</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --felt-1: #0d3b2e;
+      --felt-2: #07221a;
+      --gold: #d4af37;
+      --gold-soft: rgba(212, 175, 55, 0.35);
+      --text: #f6f4eb;
+      --mint: #4ade80;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 50% 45%, var(--felt-1), var(--felt-2) 78%);
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 10px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button, input, select {
+      background: rgba(7, 34, 26, 0.85);
+      color: var(--text);
+      border: 1px solid var(--gold-soft);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    select { padding: 8px 12px; cursor: pointer; }
+    button { cursor: pointer; }
+    button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
+    button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
+    button.small { padding: 4px 10px; font-size: 11px; }
+    button.riichi-btn {
+      padding: 3px 10px;
+      font-size: 11px;
+      border-color: rgba(253, 230, 138, 0.65);
+      color: #fde68a;
+      background: rgba(212, 175, 55, 0.14);
+    }
+    button.riichi-btn:active { background: rgba(212, 175, 55, 0.35); }
+
+    .room-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      color: #d1fae5;
+    }
+    .status.ok { color: var(--mint); }
+    .status.err { color: var(--danger); }
+
+    .board-wrap {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1.25fr 1fr;
+      grid-template-rows: 1fr 1.25fr 1fr;
+      gap: 10px;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+      align-items: center;
+      justify-items: center;
+    }
+
+    .seat-card {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 126px;
+      border-radius: 22px;
+      border: 1.5px solid var(--gold-soft);
+      background: rgba(6, 28, 22, 0.72);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 10px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+    .seat-card:active { transform: scale(0.98); border-color: var(--gold); }
+    .seat-card.roulette-spin {
+      border-color: #fde68a;
+      background: rgba(212, 175, 55, 0.22);
+      box-shadow: 0 0 18px rgba(253, 230, 138, 0.45);
+      transform: scale(1.02);
+    }
+    .seat-card.dealer {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.45), 0 0 20px rgba(212, 175, 55, 0.25);
+    }
+    .dealer-badge {
+      display: none;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--gold);
+      color: #07221a;
+      letter-spacing: 0.08em;
+    }
+    .seat-card.dealer .dealer-badge { display: inline-block; }
+    .seat-wind { font-size: 13px; color: #e5dec9; letter-spacing: 0.15em; }
+    .seat-score { font-size: clamp(24px, 5vw, 36px); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .seat-hint { font-size: 11px; color: rgba(246, 244, 235, 0.65); }
+
+    .tabletop .seat-top { transform: rotate(180deg); }
+    .tabletop .seat-left { transform: rotate(90deg); }
+    .tabletop .seat-right { transform: rotate(-90deg); }
+    .tabletop .seat-top.roulette-spin { transform: rotate(180deg) scale(1.02); }
+    .tabletop .seat-left.roulette-spin { transform: rotate(90deg) scale(1.02); }
+    .tabletop .seat-right.roulette-spin { transform: rotate(-90deg) scale(1.02); }
+
+    .seat-top { grid-column: 2; grid-row: 1; }
+    .seat-left { grid-column: 1; grid-row: 2; }
+    .center-hub {
+      grid-column: 2;
+      grid-row: 2;
+      width: 100%;
+      height: 100%;
+      min-height: 126px;
+      border-radius: 999px;
+      border: 1.5px solid var(--gold-soft);
+      background: rgba(4, 20, 15, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      text-align: center;
+      padding: 8px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .center-hub:active { transform: scale(0.97); border-color: var(--gold); }
+    .center-total { font-size: 22px; font-weight: 800; color: var(--mint); font-variant-numeric: tabular-nums; }
+    .center-sub { font-size: 12px; color: #e5dec9; }
+    .center-hint { font-size: 10px; color: rgba(246, 244, 235, 0.65); }
+    .seat-right { grid-column: 3; grid-row: 2; }
+    .seat-bottom { grid-column: 2; grid-row: 3; }
+
+    @media (orientation: landscape) and (max-height: 520px) {
+      body { padding: 6px 10px; gap: 6px; }
+      button, input, select { padding: 5px 10px; font-size: 12px; }
+      button.riichi-btn { padding: 2px 8px; font-size: 10px; }
+      .board-wrap {
+        max-width: 960px;
+        grid-template-columns: 1.15fr 1.1fr 1.15fr;
+        grid-template-rows: 1fr 0.72fr 1fr;
+        gap: 8px;
+      }
+      .seat-card {
+        min-height: 0;
+        border-radius: 18px;
+        padding: 6px 8px;
+        gap: 2px;
+      }
+      .tabletop .seat-left,
+      .tabletop .seat-right {
+        width: 170%;
+        max-width: 240px;
+        height: 100%;
+      }
+      .center-hub {
+        min-height: 0;
+        border-radius: 26px;
+        padding: 4px 8px;
+        gap: 1px;
+      }
+      .seat-wind { font-size: 12px; letter-spacing: 0.08em; }
+      .seat-score { font-size: clamp(20px, 3.8vw, 28px); }
+      .seat-hint, .center-hint { display: none; }
+      .center-total { font-size: 17px; }
+      .center-sub { font-size: 11px; }
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: #09261e;
+      border: 1.5px solid var(--gold);
+      border-radius: 20px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 85dvh;
+    }
+    .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .preset-grid button { border-radius: 12px; padding: 12px 6px; font-size: 15px; }
+    .custom-row { display: flex; gap: 8px; }
+    .custom-row input { flex: 1; border-radius: 12px; }
+
+    .history-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(4, 20, 15, 0.8);
+      border: 1px solid rgba(212, 175, 55, 0.2);
+      gap: 8px;
+    }
+    .history-time { color: rgba(246, 244, 235, 0.6); font-size: 11px; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="btn-row">
+      <button id="tabletopBtn">卓置き：OFF</button>
+      <select id="viewSelect" aria-label="自分の視点">
+        <option value="east">視点：東</option>
+        <option value="south">視点：南</option>
+        <option value="west">視点：西</option>
+        <option value="north">視点：北</option>
+      </select>
+      <button id="soundBtn" class="active">音：ON</button>
+      <button id="rouletteBtn">親抽選</button>
+      <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
+      <button id="historyBtn">履歴</button>
+    </div>
+    <div class="btn-row">
+      <button id="undoBtn">戻す</button>
+      <button id="resetBtn" class="danger">リセット</button>
+    </div>
+  </div>
+
+  <div class="room-strip">
+    <span id="statusText" class="status">未接続</span>
+  </div>
+
+  <div class="board-wrap">
+    <div class="seat-card seat-top" data-slot="top" data-seat="top">
+      <span class="dealer-badge">親</span>
+      <div class="seat-wind" id="wind-top">西</div>
+      <div class="seat-score" id="score-top">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="top">リーチ -1,000</button>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+
+    <div class="seat-card seat-left" data-slot="left" data-seat="left">
+      <span class="dealer-badge">親</span>
+      <div class="seat-wind" id="wind-left">北</div>
+      <div class="seat-score" id="score-left">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="left">リーチ -1,000</button>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+
+    <div class="center-hub" id="kyotakuHub" title="タップで本場 +1">
+      <div class="center-sub">合計差</div>
+      <div class="center-total" id="totalScore">0</div>
+      <div class="center-sub" id="kyotakuText">0本場</div>
+      <button type="button" class="small" id="resetHonbaBtn">本場0</button>
+      <div class="center-hint">タップで本場+1</div>
+    </div>
+
+    <div class="seat-card seat-right" data-slot="right" data-seat="right">
+      <span class="dealer-badge">親</span>
+      <div class="seat-wind" id="wind-right">南</div>
+      <div class="seat-score" id="score-right">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="right">リーチ -1,000</button>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+
+    <div class="seat-card seat-bottom" data-slot="bottom" data-seat="bottom">
+      <span class="dealer-badge">親</span>
+      <div class="seat-wind" id="wind-bottom">東</div>
+      <div class="seat-score" id="score-bottom">25,000</div>
+      <button type="button" class="riichi-btn" data-riichi-slot="bottom">リーチ -1,000</button>
+      <div class="seat-hint">タップで加減算</div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong id="modalTitle">加減算</strong>
+        <button id="closeModal">閉じる</button>
+      </div>
+      <div class="preset-grid">
+        <button data-delta="-300">-300</button>
+        <button data-delta="-1000">-1,000</button>
+        <button data-delta="-8000">-8,000</button>
+        <button data-delta="300">+300</button>
+        <button data-delta="1000">+1,000</button>
+        <button data-delta="8000">+8,000</button>
+      </div>
+      <div class="custom-row">
+        <input id="customDelta" type="number" step="100" placeholder="例: -2900" />
+        <button id="applyCustom">送信</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>操作履歴</strong>
+        <button id="closeHistoryModal">閉じる</button>
+      </div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://gpitgefgskizldhzxzjr.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_nMUobLUL4cOyfsnA_TsinA_Th33U_Mx";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const SEATS = ["top", "right", "bottom", "left"];
+    const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"]; // 下→右→上→左
+    const BASE_WINDS = ["東", "南", "西", "北"];
+    const VIEW_TO_WIND_OFFSET = { east: 0, south: 1, west: 2, north: 3 };
+    const BASE_SCORE = 25000;
+    const EXPECTED_TOTAL = BASE_SCORE * 4;
+
+    let currentRoom = "";
+    let channel = null;
+    let events = [];
+    let activeSeat = null;
+    let tabletopOn = false;
+    let soundOn = localStorage.getItem("mj_sound") !== "off";
+    let lastRiichiVoice = null;
+    let currentView = localStorage.getItem("mj_view") || "east";
+    let dealerSeat = localStorage.getItem("mj_dealer_seat") || "bottom";
+    let seatWindMap = buildSeatWindMap(dealerSeat);
+    let isSpinning = false;
+    let pendingDealerSeat = null;
+    let seenSpinIds = new Set();
+    let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
+    let latestHonba = 0;
+
+    // 止まった席（dealerSeat）を「東」とし、反時計回りに「東・南・西・北」を割り振る
+    function buildSeatWindMap(eastSeat) {
+      const start = CLOCKWISE_SEATS.includes(eastSeat) ? eastSeat : "bottom";
+      const startIdx = CLOCKWISE_SEATS.indexOf(start);
+      const map = {};
+      for (let i = 0; i < CLOCKWISE_SEATS.length; i++) {
+        const seat = CLOCKWISE_SEATS[(startIdx + i) % CLOCKWISE_SEATS.length];
+        map[seat] = BASE_WINDS[i];
+      }
+      return map;
+    }
+
+    function getWindLabel(seat) {
+      if (isSpinning) return "？";
+      return seatWindMap[seat] || "東";
+    }
+
+    function getSlotToSeatMap() {
       // 親抽選で止まった枠（dealerSeat）を起点に、下→右→上→左へ 東・南・西・北 を割り振る
       const baseSlotWind = {};
       const startIdx = Math.max(0, CLOCKWISE_SEATS.indexOf(dealerSeat || "bottom"));
@@ -20,13 +413,95 @@ function getSlotToSeatMap() {
         slotToWind[slot] = BASE_WINDS[(i + offset) % BASE_WINDS.length];
       }
 
-      // 親バッジは「止まった枠」に付くようにする
       const map = {};
       for (const slot of SEATS) {
         const targetWind = slotToWind[slot];
         map[slot] = windToSeat[targetWind] || slot;
       }
       return { map, slotToWind, baseSlotWind };
+    }
+
+    const riichiAudioBank = {
+      genki: new Audio("./sounds/riichi_genki.mp3"),
+      cute:  new Audio("./sounds/riichi_cute.mp3")
+    };
+    Object.values(riichiAudioBank).forEach(a => { a.preload = "auto"; });
+
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq = 660, duration = 0.06, type = "triangle", volume = 0.14) {
+      if (!soundOn) return;
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      gain.gain.setValueAtTime(volume, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + duration);
+    }
+
+    function playAudioSafe(audio, fallbackFn) {
+      if (!soundOn) return;
+      try {
+        audio.currentTime = 0;
+        const p = audio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => fallbackFn && fallbackFn());
+        }
+      } catch {
+        fallbackFn && fallbackFn();
+      }
+    }
+
+    function playClickSound() {
+      playTone(1350, 0.03, "square", 0.09);
+      setTimeout(() => playTone(920, 0.025, "triangle", 0.06), 18);
+    }
+
+    function pickNextRiichiVoice() {
+      const voices = ["genki", "cute"];
+      if (lastRiichiVoice && Math.random() < 0.75) {
+        return lastRiichiVoice === "genki" ? "cute" : "genki";
+      }
+      return voices[Math.floor(Math.random() * voices.length)];
+    }
+
+    function playRiichiVoice() {
+      if (!soundOn) return;
+      const pick = pickNextRiichiVoice();
+      lastRiichiVoice = pick;
+
+      playAudioSafe(riichiAudioBank[pick], () => {
+        if (!("speechSynthesis" in window)) return;
+        window.speechSynthesis.cancel();
+        const text = pick === "cute" ? "りーちっ♡" : "りーちっ！！";
+        const uttr = new SpeechSynthesisUtterance(text);
+        uttr.lang = "ja-JP";
+        uttr.rate = pick === "cute" ? 1.15 : 1.35;
+        uttr.pitch = pick === "cute" ? 1.65 : 1.15;
+        window.speechSynthesis.speak(uttr);
+      });
+    }
+
+    function setStatus(msg, type = "") {
+      const el = document.getElementById("statusText");
+      el.textContent = msg;
+      el.className = "status " + type;
     }
 
     function applyDealerHighlight() {
@@ -46,3 +521,345 @@ function getSlotToSeatMap() {
       }
       applyDealerHighlight();
     }
+
+    function setViewToEastForRoulette() {
+      currentView = "east";
+      localStorage.setItem("mj_view", currentView);
+      const viewSelectEl = document.getElementById("viewSelect");
+      if (viewSelectEl) viewSelectEl.value = "east";
+      tabletopOn = false;
+      document.body.classList.remove("tabletop");
+      const tabletopBtnEl = document.getElementById("tabletopBtn");
+      if (tabletopBtnEl) {
+        tabletopBtnEl.textContent = "卓置き：OFF";
+        tabletopBtnEl.classList.remove("active");
+      }
+    }
+
+    function formatDiff(diff) {
+      if (diff > 0) return "+" + diff.toLocaleString("ja-JP");
+      return diff.toLocaleString("ja-JP");
+    }
+
+    function computeScores() {
+      const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
+      let honba = 0;
+      let latestDealer = dealerSeat || "bottom";
+
+      let startIdx = 0;
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].kind === "reset") { startIdx = i + 1; break; }
+      }
+      for (let i = startIdx; i < events.length; i++) {
+        const ev = events[i];
+        if (ev.kind === "adjust" && SEATS.includes(ev.seat)) {
+          scores[ev.seat] += Number(ev.delta || 0);
+        } else if (ev.kind === "kyotaku") {
+          honba = Math.max(0, honba + Number(ev.delta || 0));
+        } else if (ev.kind === "honba_reset") {
+          honba = 0;
+        } else if (ev.kind === "dealer_spin" && SEATS.includes(ev.seat)) {
+          latestDealer = ev.seat;
+        }
+      }
+
+      if (!isSpinning) {
+        dealerSeat = latestDealer;
+        seatWindMap = buildSeatWindMap(dealerSeat);
+        localStorage.setItem("mj_dealer_seat", dealerSeat);
+      } else {
+        pendingDealerSeat = latestDealer;
+      }
+
+      latestScores = scores;
+      latestHonba = honba;
+      applyViewLayout();
+
+      const total = SEATS.reduce((sum, s) => sum + scores[s], 0);
+      const diff = total - EXPECTED_TOTAL;
+      const totalEl = document.getElementById("totalScore");
+      totalEl.textContent = formatDiff(diff);
+      totalEl.style.color = diff === 0 ? "var(--mint)" : "#fde68a";
+      document.getElementById("kyotakuText").textContent = `${honba}本場`;
+    }
+
+    function renderHistory() {
+      const list = document.getElementById("historyList");
+      if (!events.length) {
+        list.innerHTML = `<div class="history-item">履歴はまだありません</div>`;
+        return;
+      }
+      const rows = [...events].reverse().slice(0, 60).map(ev => {
+        const time = ev.created_at
+          ? new Date(ev.created_at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+          : "";
+        let label = "";
+        if (ev.kind === "reset") label = "リセット";
+        else if (ev.kind === "honba_reset") label = "本場を0にリセット";
+        else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
+        else if (ev.kind === "dealer_spin") label = `親抽選 → ${buildSeatWindMap(ev.seat)[ev.seat]}（東）`;
+        else label = `${seatWindMap[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
+        return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
+      });
+      list.innerHTML = rows.join("");
+    }
+
+    async function loadEvents() {
+      const { data, error } = await sb
+        .from("score_events")
+        .select("*")
+        .eq("room_code", currentRoom)
+        .order("created_at", { ascending: true });
+      if (error) {
+        console.error(error);
+        setStatus("読込エラー", "err");
+        return;
+      }
+      events = data || [];
+      for (const ev of events) {
+        if (ev.kind === "dealer_spin" && ev.id != null) seenSpinIds.add(ev.id);
+      }
+      computeScores();
+    }
+
+    async function sendEvent(seat, delta, kind = "adjust") {
+      if (!currentRoom) return;
+      setStatus("送信中...");
+      const { data, error } = await sb.from("score_events").insert({
+        room_code: currentRoom,
+        seat,
+        delta,
+        kind
+      }).select().single();
+      if (error) {
+        console.error("INSERT ERROR:", error);
+        setStatus(`未送信: ${error.message || "権限/キー確認"}`, "err");
+        return null;
+      }
+      setStatus("同期中", "ok");
+      return data;
+    }
+
+    function runRoulette(targetSeat, totalSteps = 18) {
+      if (isSpinning) return;
+      const resolvedTarget = CLOCKWISE_SEATS.includes(targetSeat)
+        ? targetSeat
+        : CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
+      isSpinning = true;
+      pendingDealerSeat = resolvedTarget;
+      setViewToEastForRoulette();
+      const btn = document.getElementById("rouletteBtn");
+      btn.disabled = true;
+      applyViewLayout();
+
+      const cards = Array.from(document.querySelectorAll(".seat-card"));
+      const targetIndex = CLOCKWISE_SEATS.indexOf(resolvedTarget);
+      const steps = Math.max(16, Number(totalSteps) || 18);
+      const finalStep = steps - (steps % CLOCKWISE_SEATS.length) + targetIndex;
+      let step = 0;
+
+      function tick() {
+        cards.forEach(c => c.classList.remove("roulette-spin"));
+        const slot = CLOCKWISE_SEATS[step % CLOCKWISE_SEATS.length];
+        const targetCard = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        if (targetCard) targetCard.classList.add("roulette-spin");
+
+        step++;
+        if (step <= finalStep) {
+          const delay = 55 + Math.pow(step / Math.max(1, finalStep), 2.3) * 240;
+          setTimeout(tick, delay);
+        } else {
+          setTimeout(() => {
+            cards.forEach(c => c.classList.remove("roulette-spin"));
+            dealerSeat = pendingDealerSeat || resolvedTarget;
+            pendingDealerSeat = null;
+            seatWindMap = buildSeatWindMap(dealerSeat);
+            localStorage.setItem("mj_dealer_seat", dealerSeat);
+            isSpinning = false;
+            btn.disabled = false;
+            applyViewLayout();
+            setStatus("親：東（視点を変更してください）", "ok");
+          }, 180);
+        }
+      }
+      tick();
+    }
+
+    async function joinRoom(room) {
+      currentRoom = (room || "room01").trim();
+      localStorage.setItem("mj_room", currentRoom);
+
+      const url = new URL(location.href);
+      url.searchParams.set("room", currentRoom);
+      history.replaceState(null, "", url.toString());
+
+      if (channel) { await sb.removeChannel(channel); channel = null; }
+      setStatus("接続中...");
+      await loadEvents();
+
+      channel = sb.channel("room-" + currentRoom)
+        .on("postgres_changes", {
+          event: "INSERT",
+          schema: "public",
+          table: "score_events",
+          filter: `room_code=eq.${currentRoom}`
+        }, payload => {
+          const row = payload.new;
+          events.push(row);
+          computeScores();
+          if (row.kind === "dealer_spin" && SEATS.includes(row.seat)) {
+            if (row.id == null || !seenSpinIds.has(row.id)) {
+              if (row.id != null) seenSpinIds.add(row.id);
+              runRoulette(row.seat, Number(row.delta) || 18);
+            }
+          }
+          if (document.getElementById("historyModal").classList.contains("open")) {
+            renderHistory();
+          }
+        })
+        .subscribe(status => {
+          if (status === "SUBSCRIBED") setStatus("同期中", "ok");
+          else if (status === "CHANNEL_ERROR") setStatus("再接続待ち", "err");
+        });
+    }
+
+    const soundBtn = document.getElementById("soundBtn");
+    function updateSoundBtn() {
+      soundBtn.textContent = soundOn ? "音：ON" : "音：OFF";
+      soundBtn.classList.toggle("active", soundOn);
+    }
+    updateSoundBtn();
+    soundBtn.addEventListener("click", () => {
+      soundOn = !soundOn;
+      localStorage.setItem("mj_sound", soundOn ? "on" : "off");
+      updateSoundBtn();
+      if (soundOn) playClickSound();
+    });
+
+    document.querySelectorAll(".riichi-btn").forEach(btn => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (isSpinning) return;
+        const slot = btn.dataset.riichiSlot;
+        const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
+        const seat = card?.dataset.seat;
+        if (!seat) return;
+        playRiichiVoice();
+        await sendEvent(seat, -1000, "adjust");
+      });
+    });
+
+    document.getElementById("rouletteBtn").addEventListener("click", async () => {
+      if (isSpinning) return;
+      const targetSeat = CLOCKWISE_SEATS[Math.floor(Math.random() * CLOCKWISE_SEATS.length)];
+      const steps = 16 + Math.floor(Math.random() * 5);
+      const inserted = await sendEvent(targetSeat, steps, "dealer_spin");
+      if (inserted) {
+        if (inserted.id != null) seenSpinIds.add(inserted.id);
+        runRoulette(targetSeat, steps);
+      }
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", async () => {
+      if (!currentRoom) return;
+      await joinRoom(currentRoom);
+      setStatus("最新データに更新", "ok");
+    });
+
+    document.getElementById("kyotakuHub").addEventListener("click", async () => {
+      playClickSound();
+      await sendEvent("top", 1, "kyotaku");
+    });
+
+    document.getElementById("resetHonbaBtn").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (latestHonba === 0) return;
+      playClickSound();
+      const ok = await sendEvent("top", 0, "honba_reset");
+      if (!ok && currentRoom) {
+        await sendEvent("top", -latestHonba, "kyotaku");
+      }
+    });
+
+    const modal = document.getElementById("modal");
+    const customInput = document.getElementById("customDelta");
+    document.querySelectorAll(".seat-card").forEach(card => {
+      card.addEventListener("click", () => {
+        if (isSpinning) return;
+        activeSeat = card.dataset.seat;
+        document.getElementById("modalTitle").textContent = `${getWindLabel(activeSeat)} の加減算`;
+        customInput.value = "";
+        modal.classList.add("open");
+      });
+    });
+    document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
+
+    modal.querySelectorAll(".preset-grid button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const add = Number(btn.dataset.delta);
+        const current = parseInt(customInput.value, 10) || 0;
+        const next = current + add;
+        customInput.value = next === 0 ? "" : String(next);
+      });
+    });
+
+    document.getElementById("applyCustom").addEventListener("click", async () => {
+      const val = parseInt(customInput.value, 10);
+      if (!val) return;
+      modal.classList.remove("open");
+      playClickSound();
+      await sendEvent(activeSeat, val, "adjust");
+    });
+
+    const historyModal = document.getElementById("historyModal");
+    document.getElementById("historyBtn").addEventListener("click", () => {
+      renderHistory();
+      historyModal.classList.add("open");
+    });
+    document.getElementById("closeHistoryModal").addEventListener("click", () => historyModal.classList.remove("open"));
+
+    const tabletopBtn = document.getElementById("tabletopBtn");
+    tabletopBtn.addEventListener("click", () => {
+      tabletopOn = !tabletopOn;
+      document.body.classList.toggle("tabletop", tabletopOn);
+      tabletopBtn.textContent = tabletopOn ? "卓置き：ON" : "卓置き：OFF";
+      tabletopBtn.classList.toggle("active", tabletopOn);
+    });
+
+    const viewSelect = document.getElementById("viewSelect");
+    viewSelect.value = currentView;
+    viewSelect.addEventListener("change", () => {
+      currentView = viewSelect.value;
+      localStorage.setItem("mj_view", currentView);
+      tabletopOn = false;
+      document.body.classList.remove("tabletop");
+      tabletopBtn.textContent = "卓置き：OFF";
+      tabletopBtn.classList.remove("active");
+      applyViewLayout();
+    });
+
+    document.getElementById("undoBtn").addEventListener("click", async () => {
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].kind === "reset") break;
+        if (events[i].kind === "adjust") {
+          await sendEvent(events[i].seat, -Number(events[i].delta || 0), "adjust");
+          return;
+        }
+        if (events[i].kind === "kyotaku") {
+          await sendEvent("top", -Number(events[i].delta || 0), "kyotaku");
+          return;
+        }
+      }
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", async () => {
+      if (!confirm("この部屋の点数と本場をリセットしますか？")) return;
+      await sendEvent("top", 0, "reset");
+    });
+
+    applyViewLayout();
+    const params = new URLSearchParams(location.search);
+    joinRoom(params.get("room") || localStorage.getItem("mj_room") || "room01");
+  </script>
+</body>
+</html>
