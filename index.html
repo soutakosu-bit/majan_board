@@ -248,10 +248,10 @@
     .history-time { color: rgba(246, 244, 235, 0.6); font-size: 11px; white-space: nowrap; }
   </style>
 </head>
-<body class="tabletop">
+<body>
   <div class="topbar">
     <div class="btn-row">
-      <button id="tabletopBtn" class="active">卓置き：ON</button>
+      <button id="tabletopBtn">卓置き：OFF</button>
       <select id="viewSelect" aria-label="自分の視点">
         <option value="east">視点：東</option>
         <option value="south">視点：南</option>
@@ -367,7 +367,7 @@
     let channel = null;
     let events = [];
     let activeSeat = null;
-    let tabletopOn = true;
+    let tabletopOn = false;
     let soundOn = localStorage.getItem("mj_sound") !== "off";
     let lastRiichiVoice = null;
     let currentView = localStorage.getItem("mj_view") || "east";
@@ -501,12 +501,12 @@
       localStorage.setItem("mj_view", currentView);
       const viewSelectEl = document.getElementById("viewSelect");
       if (viewSelectEl) viewSelectEl.value = "east";
-      tabletopOn = true;
-      document.body.classList.add("tabletop");
+      tabletopOn = false;
+      document.body.classList.remove("tabletop");
       const tabletopBtnEl = document.getElementById("tabletopBtn");
       if (tabletopBtnEl) {
-        tabletopBtnEl.textContent = "卓置き：ON";
-        tabletopBtnEl.classList.add("active");
+        tabletopBtnEl.textContent = "卓置き：OFF";
+        tabletopBtnEl.classList.remove("active");
       }
     }
 
