@@ -354,12 +354,7 @@
     const SEATS = ["top", "right", "bottom", "left"];
     const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"]; // 下→右→上→左
     const BASE_WINDS = ["東", "南", "西", "北"];
-    const VIEW_MAP = {
-      east:  { bottom: "bottom", right: "right",  top: "top",    left: "left"   },
-      south: { bottom: "right",  right: "top",    top: "left",   left: "bottom" },
-      west:  { bottom: "top",    right: "left",   top: "bottom", left: "right"  },
-      north: { bottom: "left",   right: "bottom", top: "right",  left: "top"    }
-    };
+    const VIEW_TO_WIND_OFFSET = { east: 0, south: 1, west: 2, north: 3 };
     const BASE_SCORE = 25000;
     const EXPECTED_TOTAL = BASE_SCORE * 4;
 
@@ -393,6 +388,22 @@
     function getWindLabel(seat) {
       if (isSpinning) return "？";
       return seatWindMap[seat] || "東";
+    }
+
+    function getSlotToSeatMap() {
+      const offset = VIEW_TO_WIND_OFFSET[currentView] ?? 0;
+      const windToSeat = {};
+      for (const seat of SEATS) {
+        const w = seatWindMap[seat];
+        if (w) windToSeat[w] = seat;
+      }
+      const map = {};
+      for (let i = 0; i < CLOCKWISE_SEATS.length; i++) {
+        const slot = CLOCKWISE_SEATS[i];
+        const wind = BASE_WINDS[(i + offset) % BASE_WINDS.length];
+        map[slot] = windToSeat[wind] || slot;
+      }
+      return map;
     }
 
     const riichiAudioBank = {
@@ -485,7 +496,7 @@
     }
 
     function applyViewLayout() {
-      const map = VIEW_MAP[currentView] || VIEW_MAP.east;
+      const map = getSlotToSeatMap();
       for (const slot of SEATS) {
         const seat = map[slot];
         const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
