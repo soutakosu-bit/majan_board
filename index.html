@@ -496,6 +496,20 @@
       applyDealerHighlight();
     }
 
+    function setViewToEastForRoulette() {
+      currentView = "east";
+      localStorage.setItem("mj_view", currentView);
+      const viewSelectEl = document.getElementById("viewSelect");
+      if (viewSelectEl) viewSelectEl.value = "east";
+      tabletopOn = true;
+      document.body.classList.add("tabletop");
+      const tabletopBtnEl = document.getElementById("tabletopBtn");
+      if (tabletopBtnEl) {
+        tabletopBtnEl.textContent = "卓置き：ON";
+        tabletopBtnEl.classList.add("active");
+      }
+    }
+
     function formatDiff(diff) {
       if (diff > 0) return "+" + diff.toLocaleString("ja-JP");
       return diff.toLocaleString("ja-JP");
@@ -604,9 +618,10 @@
       if (isSpinning) return;
       isSpinning = true;
       pendingDealerSeat = targetSeat;
+      setViewToEastForRoulette();
       const btn = document.getElementById("rouletteBtn");
       btn.disabled = true;
-      applyViewLayout(); // 回転中は「？」表示にしてどこになるか隠す
+      applyViewLayout();
 
       const cards = Array.from(document.querySelectorAll(".seat-card"));
       const order = ["bottom", "right", "top", "left"];
@@ -636,8 +651,8 @@
             localStorage.setItem("mj_dealer_seat", dealerSeat);
             isSpinning = false;
             btn.disabled = false;
-            applyViewLayout(); // 止まった瞬間に東・南・西・北を確定表示
-            setStatus(`親：${seatWindMap[dealerSeat]}`, "ok");
+            applyViewLayout();
+            setStatus(`親：${seatWindMap[dealerSeat]}（視点を変更してください）`, "ok");
           }, 180);
         }
       }
