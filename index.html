@@ -181,7 +181,6 @@
         padding: 6px 8px;
         gap: 2px;
       }
-      /* 回転している左右カードが縦長に潰れないよう見た目の幅・高さを確保 */
       .tabletop .seat-left,
       .tabletop .seat-right {
         width: 170%;
@@ -353,7 +352,8 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const SEATS = ["top", "right", "bottom", "left"];
-    const WIND_LABEL = { top: "西", right: "南", bottom: "東", left: "北" };
+    const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"]; // 下→右→上→左
+    const BASE_WINDS = ["東", "南", "西", "北"];
     const VIEW_MAP = {
       east:  { bottom: "bottom", right: "right",  top: "top",    left: "left"   },
       south: { bottom: "right",  right: "top",    top: "left",   left: "bottom" },
@@ -371,13 +371,28 @@
     let soundOn = localStorage.getItem("mj_sound") !== "off";
     let lastRiichiVoice = null;
     let currentView = localStorage.getItem("mj_view") || "east";
-    let dealerSeat = localStorage.getItem("mj_dealer_seat") || null;
+    let dealerSeat = localStorage.getItem("mj_dealer_seat") || "bottom";
+    let seatWindMap = buildSeatWindMap(dealerSeat);
     let isSpinning = false;
     let seenSpinIds = new Set();
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
     let latestHonba = 0;
 
-    // リーチ音声のみMP3を使用（失敗時のみ読み上げへフォールバック）
+    function buildSeatWindMap(eastSeat) {
+      const start = CLOCKWISE_SEATS.includes(eastSeat) ? eastSeat : "bottom";
+      const startIdx = CLOCKWISE_SEATS.indexOf(start);
+      const map = {};
+      for (let i = 0; i < CLOCKWISE_SEATS.length; i++) {
+        const seat = CLOCKWISE_SEATS[(startIdx + i) % CLOCKWISE_SEATS.length];
+        map[seat] = BASE_WINDS[i];
+      }
+      return map;
+    }
+
+    function getWindLabel(seat) {
+      return seatWindMap[seat] || "東";
+    }
+
     const riichiAudioBank = {
       genki: new Audio("./sounds/riichi_genki.mp3"),
       cute:  new Audio("./sounds/riichi_cute.mp3")
@@ -473,7 +488,7 @@
         const seat = map[slot];
         const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
         card.dataset.seat = seat;
-        document.getElementById("wind-" + slot).textContent = WIND_LABEL[seat];
+        document.getElementById("wind-" + slot).textContent = getWindLabel(seat);
         document.getElementById("score-" + slot).textContent = latestScores[seat].toLocaleString("ja-JP");
       }
       applyDealerHighlight();
@@ -487,7 +502,7 @@
     function computeScores() {
       const scores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
       let honba = 0;
-      let latestDealer = null;
+      let latestDealer = dealerSeat || "bottom";
 
       let startIdx = 0;
       for (let i = events.length - 1; i >= 0; i--) {
@@ -506,10 +521,9 @@
         }
       }
 
-      if (latestDealer) {
-        dealerSeat = latestDealer;
-        localStorage.setItem("mj_dealer_seat", dealerSeat);
-      }
+      dealerSeat = latestDealer;
+      seatWindMap = buildSeatWindMap(dealerSeat);
+      localStorage.setItem("mj_dealer_seat", dealerSeat);
 
       latestScores = scores;
       latestHonba = honba;
@@ -537,8 +551,8 @@
         if (ev.kind === "reset") label = "リセット";
         else if (ev.kind === "honba_reset") label = "本場を0にリセット";
         else if (ev.kind === "kyotaku") label = `本場 ${formatDiff(Number(ev.delta || 0))}`;
-        else if (ev.kind === "dealer_spin") label = `親抽選 → ${WIND_LABEL[ev.seat] || ev.seat}`;
-        else label = `${WIND_LABEL[ev.seat] || ev.seat} ${formatDiff(Number(ev.delta || 0))}`;
+        else if (ev.kind === "dealer_spin") label = `親抽選 → ${getWindLabel(ev.seat)}（東）`;
+        else label = `${getWindLabel(ev.seat)} ${formatDiff(Number(ev.delta || 0))}`;
         return `<div class="history-item"><span>${label}</span><span class="history-time">${time}</span></div>`;
       });
       list.innerHTML = rows.join("");
@@ -610,11 +624,12 @@
           setTimeout(() => {
             cards.forEach(c => c.classList.remove("roulette-spin"));
             dealerSeat = targetSeat;
+            seatWindMap = buildSeatWindMap(dealerSeat);
             localStorage.setItem("mj_dealer_seat", dealerSeat);
             isSpinning = false;
             btn.disabled = false;
-            applyDealerHighlight();
-            setStatus(`親：${WIND_LABEL[dealerSeat]}`, "ok");
+            applyViewLayout();
+            setStatus(`親：${getWindLabel(dealerSeat)}`, "ok");
           }, 180);
         }
       }
@@ -723,7 +738,7 @@
       card.addEventListener("click", () => {
         if (isSpinning) return;
         activeSeat = card.dataset.seat;
-        document.getElementById("modalTitle").textContent = `${WIND_LABEL[activeSeat]} の加減算`;
+        document.getElementById("modalTitle").textContent = `${getWindLabel(activeSeat)} の加減算`;
         customInput.value = "";
         modal.classList.add("open");
       });
