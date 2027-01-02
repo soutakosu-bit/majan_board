@@ -53,14 +53,6 @@
     button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
     button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
     button.small { padding: 4px 10px; font-size: 11px; }
-    button.riichi-btn {
-      padding: 3px 10px;
-      font-size: 11px;
-      border-color: rgba(253, 230, 138, 0.65);
-      color: #fde68a;
-      background: rgba(212, 175, 55, 0.14);
-    }
-    button.riichi-btn:active { background: rgba(212, 175, 55, 0.35); }
 
     .room-strip {
       display: flex;
@@ -144,7 +136,6 @@
     @media (orientation: landscape) and (max-height: 520px) {
       body { padding: 6px 10px; gap: 6px; }
       button, input, select { padding: 5px 10px; font-size: 12px; }
-      button.riichi-btn { padding: 2px 8px; font-size: 10px; }
       .board-wrap {
         max-width: 960px;
         grid-template-columns: 1.15fr 1.1fr 1.15fr;
@@ -199,8 +190,15 @@
       gap: 12px;
       max-height: 85dvh;
     }
+    .transfer-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .transfer-row select { flex: 1; border-radius: 12px; }
     .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .preset-grid button { border-radius: 12px; padding: 12px 6px; font-size: 15px; }
+    .preset-grid button { border-radius: 12px; padding: 12px 6px; font-size: 14px; }
     .custom-row { display: flex; gap: 8px; }
     .custom-row input { flex: 1; border-radius: 12px; }
 
@@ -234,7 +232,6 @@
         <option value="west">視点：西</option>
         <option value="north">視点：北</option>
       </select>
-      <button id="soundBtn" class="active">音：ON</button>
       <button id="refreshBtn" title="DB再取得 / Realtime再接続">更新</button>
       <button id="historyBtn">履歴</button>
     </div>
@@ -252,15 +249,13 @@
     <div class="seat-card seat-top" data-slot="top" data-seat="top">
       <div class="seat-wind" id="wind-top">西</div>
       <div class="seat-score" id="score-top">25,000</div>
-      <button type="button" class="riichi-btn" data-riichi-slot="top">リーチ -1,000</button>
-      <div class="seat-hint">タップで加減算</div>
+      <div class="seat-hint">タップで送金</div>
     </div>
 
     <div class="seat-card seat-left" data-slot="left" data-seat="left">
       <div class="seat-wind" id="wind-left">北</div>
       <div class="seat-score" id="score-left">25,000</div>
-      <button type="button" class="riichi-btn" data-riichi-slot="left">リーチ -1,000</button>
-      <div class="seat-hint">タップで加減算</div>
+      <div class="seat-hint">タップで送金</div>
     </div>
 
     <div class="center-hub" id="kyotakuHub" title="タップで本場 +1">
@@ -274,35 +269,38 @@
     <div class="seat-card seat-right" data-slot="right" data-seat="right">
       <div class="seat-wind" id="wind-right">南</div>
       <div class="seat-score" id="score-right">25,000</div>
-      <button type="button" class="riichi-btn" data-riichi-slot="right">リーチ -1,000</button>
-      <div class="seat-hint">タップで加減算</div>
+      <div class="seat-hint">タップで送金</div>
     </div>
 
     <div class="seat-card seat-bottom" data-slot="bottom" data-seat="bottom">
       <div class="seat-wind" id="wind-bottom">東</div>
       <div class="seat-score" id="score-bottom">25,000</div>
-      <button type="button" class="riichi-btn" data-riichi-slot="bottom">リーチ -1,000</button>
-      <div class="seat-hint">タップで加減算</div>
+      <div class="seat-hint">タップで送金</div>
     </div>
   </div>
 
   <div class="modal-backdrop" id="modal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong id="modalTitle">加減算</strong>
+        <strong id="modalTitle">点数送金</strong>
         <button id="closeModal">閉じる</button>
       </div>
+      <div class="transfer-row">
+        <select id="fromSeatSelect" aria-label="送り元"></select>
+        <span>→</span>
+        <select id="toSeatSelect" aria-label="送り先"></select>
+      </div>
       <div class="preset-grid">
-        <button data-delta="-300">-300</button>
-        <button data-delta="-1000">-1,000</button>
-        <button data-delta="-8000">-8,000</button>
-        <button data-delta="300">+300</button>
-        <button data-delta="1000">+1,000</button>
-        <button data-delta="8000">+8,000</button>
+        <button data-amount="1000">1,000</button>
+        <button data-amount="2000">2,000</button>
+        <button data-amount="4000">4,000</button>
+        <button data-amount="8000">8,000</button>
+        <button data-amount="12000">12,000</button>
+        <button data-amount="24000">24,000</button>
       </div>
       <div class="custom-row">
-        <input id="customDelta" type="number" step="100" placeholder="例: -2900" />
-        <button id="applyCustom">送信</button>
+        <input id="customAmount" type="number" step="100" min="100" placeholder="送る点数（例: 2000）" />
+        <button id="applyTransfer">送る</button>
       </div>
     </div>
   </div>
@@ -326,16 +324,14 @@
     const CLOCKWISE_SEATS = ["bottom", "right", "top", "left"];
     const BASE_WINDS = ["東", "南", "西", "北"];
     const VIEW_TO_WIND_OFFSET = { east: 0, south: 1, west: 2, north: 3 };
+    const WIND_TO_SEAT = { east: "bottom", south: "right", west: "top", north: "left" };
     const BASE_SCORE = 25000;
     const EXPECTED_TOTAL = BASE_SCORE * 4;
 
     let currentRoom = "";
     let channel = null;
     let events = [];
-    let activeSeat = null;
     let tabletopOn = false;
-    let soundOn = localStorage.getItem("mj_sound") !== "off";
-    let lastRiichiVoice = null;
     let currentView = localStorage.getItem("mj_view") || "east";
     const seatWindMap = { bottom: "東", right: "南", top: "西", left: "北" };
     let latestScores = { top: BASE_SCORE, right: BASE_SCORE, bottom: BASE_SCORE, left: BASE_SCORE };
@@ -365,83 +361,6 @@
         map[slot] = windToSeat[targetWind] || slot;
       }
       return { map, slotToWind };
-    }
-
-    const riichiAudioBank = {
-      genki: new Audio("./sounds/riichi_genki.mp3"),
-      cute:  new Audio("./sounds/riichi_cute.mp3")
-    };
-    Object.values(riichiAudioBank).forEach(a => { a.preload = "auto"; });
-
-    let audioCtx = null;
-    function getAudioCtx() {
-      if (!audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (Ctx) audioCtx = new Ctx();
-      }
-      if (audioCtx && audioCtx.state === "suspended") {
-        audioCtx.resume().catch(() => {});
-      }
-      return audioCtx;
-    }
-
-    function playTone(freq = 660, duration = 0.06, type = "triangle", volume = 0.14) {
-      if (!soundOn) return;
-      const ctx = getAudioCtx();
-      if (!ctx) return;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      gain.gain.setValueAtTime(volume, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + duration);
-    }
-
-    function playAudioSafe(audio, fallbackFn) {
-      if (!soundOn) return;
-      try {
-        audio.currentTime = 0;
-        const p = audio.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => fallbackFn && fallbackFn());
-        }
-      } catch {
-        fallbackFn && fallbackFn();
-      }
-    }
-
-    function playClickSound() {
-      playTone(1350, 0.03, "square", 0.09);
-      setTimeout(() => playTone(920, 0.025, "triangle", 0.06), 18);
-    }
-
-    function pickNextRiichiVoice() {
-      const voices = ["genki", "cute"];
-      if (lastRiichiVoice && Math.random() < 0.75) {
-        return lastRiichiVoice === "genki" ? "cute" : "genki";
-      }
-      return voices[Math.floor(Math.random() * voices.length)];
-    }
-
-    function playRiichiVoice() {
-      if (!soundOn) return;
-      const pick = pickNextRiichiVoice();
-      lastRiichiVoice = pick;
-
-      playAudioSafe(riichiAudioBank[pick], () => {
-        if (!("speechSynthesis" in window)) return;
-        window.speechSynthesis.cancel();
-        const text = pick === "cute" ? "りーちっ♡" : "りーちっ！！";
-        const uttr = new SpeechSynthesisUtterance(text);
-        uttr.lang = "ja-JP";
-        uttr.rate = pick === "cute" ? 1.15 : 1.35;
-        uttr.pitch = pick === "cute" ? 1.65 : 1.15;
-        window.speechSynthesis.speak(uttr);
-      });
     }
 
     function setStatus(msg, type = "") {
@@ -550,6 +469,21 @@
       return data;
     }
 
+    async function sendTransfer(fromSeat, toSeat, amount) {
+      if (!currentRoom || !fromSeat || !toSeat || fromSeat === toSeat || !amount) return;
+      setStatus("送信中...");
+      const { error } = await sb.from("score_events").insert([
+        { room_code: currentRoom, seat: fromSeat, delta: -amount, kind: "adjust" },
+        { room_code: currentRoom, seat: toSeat, delta: amount, kind: "adjust" }
+      ]);
+      if (error) {
+        console.error("TRANSFER ERROR:", error);
+        setStatus(`未送信: ${error.message || "権限/キー確認"}`, "err");
+        return;
+      }
+      setStatus("同期中", "ok");
+    }
+
     async function joinRoom(room) {
       currentRoom = (room || "room01").trim();
       localStorage.setItem("mj_room", currentRoom);
@@ -581,31 +515,6 @@
         });
     }
 
-    const soundBtn = document.getElementById("soundBtn");
-    function updateSoundBtn() {
-      soundBtn.textContent = soundOn ? "音：ON" : "音：OFF";
-      soundBtn.classList.toggle("active", soundOn);
-    }
-    updateSoundBtn();
-    soundBtn.addEventListener("click", () => {
-      soundOn = !soundOn;
-      localStorage.setItem("mj_sound", soundOn ? "on" : "off");
-      updateSoundBtn();
-      if (soundOn) playClickSound();
-    });
-
-    document.querySelectorAll(".riichi-btn").forEach(btn => {
-      btn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        const slot = btn.dataset.riichiSlot;
-        const card = document.querySelector(`.seat-card[data-slot="${slot}"]`);
-        const seat = card?.dataset.seat;
-        if (!seat) return;
-        playRiichiVoice();
-        await sendEvent(seat, -1000, "adjust");
-      });
-    });
-
     document.getElementById("refreshBtn").addEventListener("click", async () => {
       if (!currentRoom) return;
       await joinRoom(currentRoom);
@@ -613,14 +522,12 @@
     });
 
     document.getElementById("kyotakuHub").addEventListener("click", async () => {
-      playClickSound();
       await sendEvent("top", 1, "kyotaku");
     });
 
     document.getElementById("resetHonbaBtn").addEventListener("click", async (e) => {
       e.stopPropagation();
       if (latestHonba === 0) return;
-      playClickSound();
       const ok = await sendEvent("top", 0, "honba_reset");
       if (!ok && currentRoom) {
         await sendEvent("top", -latestHonba, "kyotaku");
@@ -628,32 +535,70 @@
     });
 
     const modal = document.getElementById("modal");
-    const customInput = document.getElementById("customDelta");
+    const fromSeatSelect = document.getElementById("fromSeatSelect");
+    const toSeatSelect = document.getElementById("toSeatSelect");
+    const customAmountInput = document.getElementById("customAmount");
+
+    function populateSeatSelects(defaultFrom, defaultTo) {
+      const optionsHtml = CLOCKWISE_SEATS.map(s => `<option value="${s}">${getWindLabel(s)}</option>`).join("");
+      fromSeatSelect.innerHTML = optionsHtml;
+      toSeatSelect.innerHTML = optionsHtml;
+      fromSeatSelect.value = defaultFrom;
+      toSeatSelect.value = defaultTo === defaultFrom
+        ? CLOCKWISE_SEATS[(CLOCKWISE_SEATS.indexOf(defaultFrom) + 1) % CLOCKWISE_SEATS.length]
+        : defaultTo;
+    }
+
     document.querySelectorAll(".seat-card").forEach(card => {
       card.addEventListener("click", () => {
-        activeSeat = card.dataset.seat;
-        document.getElementById("modalTitle").textContent = `${getWindLabel(activeSeat)} の加減算`;
-        customInput.value = "";
+        const tappedSeat = card.dataset.seat;
+        const mySeat = WIND_TO_SEAT[currentView] || "bottom";
+        const fromSeat = tappedSeat === mySeat
+          ? mySeat
+          : mySeat;
+        const toSeat = tappedSeat === mySeat
+          ? CLOCKWISE_SEATS[(CLOCKWISE_SEATS.indexOf(mySeat) + 1) % CLOCKWISE_SEATS.length]
+          : tappedSeat;
+
+        populateSeatSelects(fromSeat, toSeat);
+        document.getElementById("modalTitle").textContent = `${getWindLabel(toSeat)} に送る`;
+        customAmountInput.value = "";
         modal.classList.add("open");
       });
     });
+
+    toSeatSelect.addEventListener("change", () => {
+      document.getElementById("modalTitle").textContent = `${getWindLabel(toSeatSelect.value)} に送る`;
+    });
+
     document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
 
     modal.querySelectorAll(".preset-grid button").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const add = Number(btn.dataset.delta);
-        const current = parseInt(customInput.value, 10) || 0;
-        const next = current + add;
-        customInput.value = next === 0 ? "" : String(next);
+      btn.addEventListener("click", async () => {
+        const amount = parseInt(btn.dataset.amount, 10);
+        if (!amount) return;
+        const fromSeat = fromSeatSelect.value;
+        const toSeat = toSeatSelect.value;
+        if (fromSeat === toSeat) {
+          setStatus("送り元と送り先を別にしてください", "err");
+          return;
+        }
+        modal.classList.remove("open");
+        await sendTransfer(fromSeat, toSeat, amount);
       });
     });
 
-    document.getElementById("applyCustom").addEventListener("click", async () => {
-      const val = parseInt(customInput.value, 10);
-      if (!val) return;
+    document.getElementById("applyTransfer").addEventListener("click", async () => {
+      const amount = parseInt(customAmountInput.value, 10);
+      if (!amount || amount <= 0) return;
+      const fromSeat = fromSeatSelect.value;
+      const toSeat = toSeatSelect.value;
+      if (fromSeat === toSeat) {
+        setStatus("送り元と送り先を別にしてください", "err");
+        return;
+      }
       modal.classList.remove("open");
-      playClickSound();
-      await sendEvent(activeSeat, val, "adjust");
+      await sendTransfer(fromSeat, toSeat, amount);
     });
 
     const historyModal = document.getElementById("historyModal");
@@ -684,17 +629,45 @@
     });
 
     document.getElementById("undoBtn").addEventListener("click", async () => {
+      let lastAdjustIdx = -1;
       for (let i = events.length - 1; i >= 0; i--) {
         if (events[i].kind === "reset") break;
         if (events[i].kind === "adjust") {
-          await sendEvent(events[i].seat, -Number(events[i].delta || 0), "adjust");
-          return;
+          lastAdjustIdx = i;
+          break;
         }
         if (events[i].kind === "kyotaku") {
           await sendEvent("top", -Number(events[i].delta || 0), "kyotaku");
           return;
         }
       }
+      if (lastAdjustIdx === -1) return;
+
+      const ev1 = events[lastAdjustIdx];
+      const ev2 = lastAdjustIdx > 0 ? events[lastAdjustIdx - 1] : null;
+      const isPairTransfer =
+        ev2 &&
+        ev2.kind === "adjust" &&
+        ev1.created_at &&
+        ev2.created_at &&
+        Math.abs(new Date(ev1.created_at) - new Date(ev2.created_at)) < 2000 &&
+        Number(ev1.delta) + Number(ev2.delta) === 0;
+
+      if (isPairTransfer) {
+        setStatus("送信中...");
+        const { error } = await sb.from("score_events").insert([
+          { room_code: currentRoom, seat: ev1.seat, delta: -Number(ev1.delta || 0), kind: "adjust" },
+          { room_code: currentRoom, seat: ev2.seat, delta: -Number(ev2.delta || 0), kind: "adjust" }
+        ]);
+        if (error) {
+          setStatus(`未送信: ${error.message || "権限/キー確認"}`, "err");
+          return;
+        }
+        setStatus("同期中", "ok");
+        return;
+      }
+
+      await sendEvent(ev1.seat, -Number(ev1.delta || 0), "adjust");
     });
 
     document.getElementById("resetBtn").addEventListener("click", async () => {
