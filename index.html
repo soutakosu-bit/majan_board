@@ -50,7 +50,7 @@
     }
     select { padding: 8px 12px; cursor: pointer; }
     button { cursor: pointer; }
-    button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); }
+    button.active { border-color: var(--gold); color: #fde68a; box-shadow: 0 0 0 1px var(--gold-soft); background: rgba(212, 175, 55, 0.2); }
     button.danger { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
     button.small { padding: 4px 10px; font-size: 11px; }
 
@@ -291,16 +291,16 @@
         <select id="toSeatSelect" aria-label="送り先"></select>
       </div>
       <div class="preset-grid">
-        <button data-amount="1000">1,000</button>
-        <button data-amount="2000">2,000</button>
-        <button data-amount="4000">4,000</button>
-        <button data-amount="8000">8,000</button>
-        <button data-amount="12000">12,000</button>
-        <button data-amount="24000">24,000</button>
+        <button type="button" data-amount="1000">1,000</button>
+        <button type="button" data-amount="2000">2,000</button>
+        <button type="button" data-amount="4000">4,000</button>
+        <button type="button" data-amount="8000">8,000</button>
+        <button type="button" data-amount="12000">12,000</button>
+        <button type="button" data-amount="24000">24,000</button>
       </div>
       <div class="custom-row">
         <input id="customAmount" type="number" step="100" min="100" placeholder="送る点数（例: 2000）" />
-        <button id="applyTransfer">送る</button>
+        <button type="button" id="applyTransfer">送る</button>
       </div>
     </div>
   </div>
@@ -538,6 +538,13 @@
     const fromSeatSelect = document.getElementById("fromSeatSelect");
     const toSeatSelect = document.getElementById("toSeatSelect");
     const customAmountInput = document.getElementById("customAmount");
+    const presetButtons = Array.from(modal.querySelectorAll(".preset-grid button"));
+
+    function highlightPreset(amount) {
+      presetButtons.forEach(btn => {
+        btn.classList.toggle("active", Number(btn.dataset.amount) === Number(amount));
+      });
+    }
 
     function populateSeatSelects(defaultFrom, defaultTo) {
       const optionsHtml = CLOCKWISE_SEATS.map(s => `<option value="${s}">${getWindLabel(s)}</option>`).join("");
@@ -553,9 +560,7 @@
       card.addEventListener("click", () => {
         const tappedSeat = card.dataset.seat;
         const mySeat = WIND_TO_SEAT[currentView] || "bottom";
-        const fromSeat = tappedSeat === mySeat
-          ? mySeat
-          : mySeat;
+        const fromSeat = mySeat;
         const toSeat = tappedSeat === mySeat
           ? CLOCKWISE_SEATS[(CLOCKWISE_SEATS.indexOf(mySeat) + 1) % CLOCKWISE_SEATS.length]
           : tappedSeat;
@@ -563,6 +568,7 @@
         populateSeatSelects(fromSeat, toSeat);
         document.getElementById("modalTitle").textContent = `${getWindLabel(toSeat)} に送る`;
         customAmountInput.value = "";
+        highlightPreset(null);
         modal.classList.add("open");
       });
     });
@@ -573,19 +579,17 @@
 
     document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
 
-    modal.querySelectorAll(".preset-grid button").forEach(btn => {
-      btn.addEventListener("click", async () => {
+    presetButtons.forEach(btn => {
+      btn.addEventListener("click", () => {
         const amount = parseInt(btn.dataset.amount, 10);
         if (!amount) return;
-        const fromSeat = fromSeatSelect.value;
-        const toSeat = toSeatSelect.value;
-        if (fromSeat === toSeat) {
-          setStatus("送り元と送り先を別にしてください", "err");
-          return;
-        }
-        modal.classList.remove("open");
-        await sendTransfer(fromSeat, toSeat, amount);
+        customAmountInput.value = String(amount);
+        highlightPreset(amount);
       });
+    });
+
+    customAmountInput.addEventListener("input", () => {
+      highlightPreset(parseInt(customAmountInput.value, 10));
     });
 
     document.getElementById("applyTransfer").addEventListener("click", async () => {
